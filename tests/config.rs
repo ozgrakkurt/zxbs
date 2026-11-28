@@ -49,6 +49,16 @@ fn test_default_flag_values() {
     assert!(!cfg.fuzz_unlimited);
     assert!(!cfg.emit_asm);
 
+    // Unwinding via eh_frame is never used, regardless of debug info.
+    assert!(has_flag(cfg.cxxflags, "-fno-unwind-tables"));
+    assert!(has_flag(cfg.cxxflags, "-fno-asynchronous-unwind-tables"));
+
+    // Builds with debug info keep frame pointers so stack traces work.
+    assert!(has_flag(cfg.cxxflags, "-fno-omit-frame-pointer"));
+    assert!(has_flag(cfg.cxxflags, "-mno-omit-leaf-frame-pointer"));
+    assert!(!has_flag(cfg.cxxflags, "-fomit-frame-pointer"));
+    assert!(!has_flag(cfg.cxxflags, "-momit-leaf-frame-pointer"));
+
     // Debug info is on by default so the linker shouldn't strip symbols.
     assert!(!has_flag(cfg.ldflags, "-Wl,-s"));
 }
@@ -69,7 +79,17 @@ fn test_negative_bool_flags() {
     assert!(!has_flag(cfg.cxxflags, "-DZX_DEV"));
 
     assert!(!has_flag(cfg.cxxflags, "-g1"));
+
+    // Unwinding via eh_frame is always disabled.
     assert!(has_flag(cfg.cxxflags, "-fno-unwind-tables"));
+    assert!(has_flag(cfg.cxxflags, "-fno-asynchronous-unwind-tables"));
+
+    // Without debug info frame pointers are omitted again.
+    assert!(!has_flag(cfg.cxxflags, "-fno-omit-frame-pointer"));
+    assert!(!has_flag(cfg.cxxflags, "-mno-omit-leaf-frame-pointer"));
+    assert!(has_flag(cfg.cxxflags, "-fomit-frame-pointer"));
+    assert!(has_flag(cfg.cxxflags, "-momit-leaf-frame-pointer"));
+
     assert!(has_flag(cfg.ldflags, "-Wl,-s"));
 }
 

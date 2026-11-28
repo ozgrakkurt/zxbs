@@ -159,8 +159,6 @@ fn make_cxxflags(cfg: &FlagCfg) -> Vec<&'static str> {
         "-fno-rtti",
         "-nostdlib++",
         "-fno-threadsafe-statics",
-        "-fomit-frame-pointer",
-        "-momit-leaf-frame-pointer",
         // disable libc
         "-nostdlib",
         "-nostdinc",
@@ -174,6 +172,9 @@ fn make_cxxflags(cfg: &FlagCfg) -> Vec<&'static str> {
         // no pie
         "-fno-pic",
         "-fno-pie",
+        // we don't use unwinding
+        "-fno-unwind-tables",
+        "-fno-asynchronous-unwind-tables",
     ];
 
     cxxflags.push(format!("-O{}", cfg.opt_level).leak());
@@ -194,11 +195,12 @@ fn make_cxxflags(cfg: &FlagCfg) -> Vec<&'static str> {
         cxxflags.push("-g1");
         cxxflags.push("-gdwarf32");
         cxxflags.push("-gdwarf-5");
-        cxxflags.push("-fasynchronous-unwind-tables");
+        cxxflags.push("-fno-omit-frame-pointer");
+        cxxflags.push("-mno-omit-leaf-frame-pointer");
         cxxflags.push("-DZX_DEBUG_INFO");
     } else {
-        cxxflags.push("-fno-unwind-tables");
-        cxxflags.push("-fno-asynchronous-unwind-tables");
+        cxxflags.push("-fomit-frame-pointer");
+        cxxflags.push("-momit-leaf-frame-pointer");
     }
 
     if cfg.dev_mode {
@@ -234,8 +236,6 @@ fn make_ldflags(cfg: &FlagCfg) -> Vec<&'static str> {
         "-fno-rtti",
         "-nostdlib++",
         "-fno-threadsafe-statics",
-        "-fomit-frame-pointer",
-        "-momit-leaf-frame-pointer",
         "-static",
         // disable libc
         "-nostdlib",
