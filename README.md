@@ -316,10 +316,11 @@ Fuzz tests are located in the `fuzz` folder and can be run with regular `cargo +
 
 `make fuzz` can be used to run all fuzz tests in parallel, each for 30 seconds.
 
-`fuzz` folder needs to be separately linted and formatted by going into the folder and running:
+`fuzz` folder needs to be separately linted and formatted.
+
 ```bash
-cargo +nightly fmt
-cargo +nightly clippy --all-targets --all-features
+cargo +nightly fmt --manifest-path=./fuzz/Cargo.toml
+cargo +nightly clippy --all-targets --all-features --manifest-path=./fuzz/Cargo.toml
 ```
 
 ### Updating Lock Files
