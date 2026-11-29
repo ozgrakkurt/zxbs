@@ -93,6 +93,51 @@ Dependencies between parts (entries) of the project are specified with `deps` fi
 - Test folder consists of `.cc` files. Each file is compiled into an object file (`.o`) and linked to an executable file.
 - Binary folder consists of `.cc` files. Each file is compiled into an object file (`.o`) and linked into an executable file.
 
+### Source Directory
+
+```text
+<src-dir>/
+└── <entry_name>/
+    ├── deps                       # optional
+    ├── mod/
+    │   ├── <entry_name>.cppm      # root module, required
+    │   └── <submodule_name>.cppm
+    ├── lib/                       # optional
+    │   └── <impl_file>.cc
+    ├── bin/                       # optional
+    │   └── <binary_target_name>.cc
+    └── test/                      # optional
+        └── <test_name>.cc
+```
+
+### Output Directory
+
+```text
+<build-dir>/
+├── out/
+│   ├── mod/
+│   │   ├── <entry_name>.pcm
+│   │   ├── <entry_name>.o
+│   │   ├── <entry_name>-<module_name>.pcm
+│   │   └── <entry_name>-<module_name>.o
+│   ├── entry/
+│   │   └── <entry_name>/
+│   │       ├── lib/
+│   │       │   ├── <impl_file>.o
+│   │       │   └── lib<entry_name>.a
+│   │       ├── bin/
+│   │       │   ├── <binary_target_name>.o
+│   │       │   └── <binary_target_name>
+│   │       └── test/
+│   │           ├── <test_name>.o
+│   │           ├── <test_name>
+│   │           └── @stamp@/
+│   │               └── <test_name>
+│   └── time_trace.json          # with --time-trace
+├── cache/                       # persistent cache
+└── lock                         # directory lock
+```
+
 ## Dependencies
 
 The two main outputs of an entry are the static library (`.a`) file and the root module interface.
