@@ -71,7 +71,9 @@ pub struct JoinSet<T> {
     len: usize,
     // The actual channel payload is type-erased. This marker keeps the public
     // JoinSet<T> type without changing the channel's code generation.
-    _result_type: PhantomData<fn() -> T>,
+    //
+    // We do type erasure on the channel type because it causes large amount of machine code output bloat if we dont.
+    _phantom: PhantomData<T>,
 }
 
 impl<T: Send + 'static> JoinSet<T> {
@@ -81,7 +83,7 @@ impl<T: Send + 'static> JoinSet<T> {
             tx,
             rx,
             len: 0,
-            _result_type: PhantomData,
+            _phantom: PhantomData,
         }
     }
 

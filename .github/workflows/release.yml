@@ -27,7 +27,7 @@ jobs:
       - name: Install Rust nightly with musl target
         run: |
           rustup toolchain install nightly --profile minimal \
-            --component rust-src \
+            --component rust-src,rustfmt,clippy \
             --target x86_64-unknown-linux-musl
 
       - name: Build static binary

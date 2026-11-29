@@ -7,8 +7,10 @@
 # `panic = "abort"`. Rebuilding std with `backtrace-trace-only` removes the
 # backtrace/symbolization code while keeping panic messages.
 #
-# This requires nightly, the rust-src component and the musl target:
-#   rustup component add rust-src --toolchain nightly
+# This requires nightly with the rust-src, rustfmt and clippy components plus
+# the musl target. rustfmt and clippy are needed because check_all.sh lints and
+# formats the fuzz crate with nightly:
+#   rustup component add rust-src rustfmt clippy --toolchain nightly
 #   rustup target add x86_64-unknown-linux-musl --toolchain nightly
 #
 # Before building, this runs check_all.sh with fuzz tests skipped.
@@ -29,6 +31,14 @@ if ! rustup target list --installed --toolchain nightly | grep -qx "$TARGET"; th
     exit 1
 fi
 
+for component in rust-src rustfmt clippy; do
+    if ! rustup component list --installed --toolchain nightly | grep -q "^$component"; then
+        echo "error: the nightly toolchain does not have the $component component installed" >&2
+        echo "run: rustup component add $component --toolchain nightly" >&2
+        exit 1
+    fi
+done
+
 # Run the same validation as check_all.sh, but skip the time-consuming fuzz runs.
 SKIP_FUZZ_TESTS=1 bash ./check_all.sh
 
@@ -39,7 +49,11 @@ SKIP_FUZZ_TESTS=1 bash ./check_all.sh
 RUSTFLAGS="${RUSTFLAGS:-} -Cpanic=abort -Ctarget-cpu=$TARGET_CPU -Ctarget-feature=+crt-static -Crelocation-model=static -Cforce-unwind-tables=no"
 export RUSTFLAGS
 
+# Fat LTO lets LLVM optimize across crate and std boundaries in the final
+# binary. Enable it here instead of in Cargo.toml so the regular release test
+# build stays fast.
 exec cargo +nightly build --release --locked \
+    --config 'profile.release.lto="fat"' \
     -Z build-std=std,panic_abort \
     -Z build-std-features=backtrace-trace-only \
     --target "$TARGET" "$@"

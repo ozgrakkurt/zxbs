@@ -10,6 +10,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 nojson = "0.3.15"
+rand = { version = "0.10.2", features = ["thread_rng"] }
 
 [dependencies.zxbs]
 path = ".."

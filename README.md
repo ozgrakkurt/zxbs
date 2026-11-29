@@ -43,15 +43,15 @@ sudo pacman -S clang llvm lld
 
 ## Build from source
 
-Building requires [rust](https://rust-lang.org/learn/get-started/). `release.sh` uses nightly, the `rust-src` component, and the musl target:
+Building requires [rust](https://rust-lang.org/learn/get-started/). `release.sh` uses nightly with the `rust-src`, `rustfmt`, and `clippy` components and the musl target:
 
 ```bash
-rustup component add rust-src --toolchain nightly
+rustup component add rust-src rustfmt clippy --toolchain nightly
 rustup target add x86_64-unknown-linux-musl --toolchain nightly
 ./release.sh
 ```
 
-`release.sh` targets AMD Zen 4 (`znver4`) by default; set `TARGET_CPU` to build for a different CPU, for example `TARGET_CPU=x86-64-v3 ./release.sh`.
+`release.sh` targets AMD Zen 4 (`znver4`) by default; set `TARGET_CPU` to build for a different CPU, for example `TARGET_CPU=x86-64-v3 ./release.sh`. The release binary is built with fat LTO across all crates and `std`.
 
 The resulting statically linked executable is at `target/x86_64-unknown-linux-musl/release/zxbs` To install it:
 
