@@ -22,6 +22,7 @@ fn config() -> &'static Config {
         ldflags: &[],
         build_path: Path::new("/build"),
         build_lock_path: Path::new("/lock"),
+        fuzz_path: Path::new("/fuzz"),
         src_path: Path::new("/src"),
         cache_path: Path::new("/cache"),
         time_trace: false,

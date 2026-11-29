@@ -2,7 +2,7 @@
 
 This is a build system for C++ projects that:
 
-- Use [C++20 modules](https://clang.llvm.org/docs/StandardCPlusPlusModules.html) instead of header files.
+- Use [C++ modules](https://clang.llvm.org/docs/StandardCPlusPlusModules.html) instead of header files.
 - Don't depend on any external code.
 - Don't depend on standard library, libc or any headers.
 - Target x86_64 linux using clang.
