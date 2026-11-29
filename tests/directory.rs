@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use zxbs::directory::{list_dir, remove_dir_all};
+use zxbs::directory::{create_dir_if_not_exists, list_dir, remove_dir_all};
 use zxbs::thread_pool::ThreadPool;
 
 mod tmp_dir;
@@ -42,4 +42,28 @@ fn test_list_and_remove_directory_tree() {
     // Removing a directory that doesn't exist anymore is a no-op.
     remove_dir_all(&root, &thread_pool);
     assert!(!root.exists());
+}
+
+#[test]
+fn test_create_dir_if_not_exists() {
+    let folder = TempDir::new();
+    let path = folder.join("new");
+
+    create_dir_if_not_exists(&path);
+    assert!(path.is_dir());
+
+    // Fuzz directories persist across runs, so an existing directory is not
+    // an error.
+    create_dir_if_not_exists(&path);
+    assert!(path.is_dir());
+}
+
+#[test]
+#[should_panic(expected = "Found a file that is not a directory")]
+fn test_create_dir_if_not_exists_rejects_a_file() {
+    let folder = TempDir::new();
+    let path = folder.join("file");
+    std::fs::write(&path, b"x").unwrap();
+
+    create_dir_if_not_exists(&path);
 }

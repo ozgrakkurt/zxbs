@@ -134,6 +134,9 @@ Dependencies between parts (entries) of the project are specified with `deps` fi
 │   │           └── @stamp@/
 │   │               └── <test_name>
 │   └── time_trace.json          # with --time-trace
+├── fuzz/                        # persistent per-test fuzz directories
+│   └── <entry_name>/
+│       └── <test_name>/         # exposed as $ZX_FUZZ_PATH
 ├── cache/                       # persistent cache
 └── lock                         # directory lock
 ```

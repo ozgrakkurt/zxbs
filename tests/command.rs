@@ -92,6 +92,7 @@ fn make_commands() -> Vec<(Command, CommandKind, &'static str)> {
                 path: "test_bin",
                 stamp_hash: 7,
                 stamp_path: "@stamp@",
+                fuzz_path: "fuzz",
             }),
             CommandKind::RunTest,
             "RUN_TEST test_bin",
@@ -131,6 +132,51 @@ fn test_command_kind_and_print() {
         assert_eq!(command.kind(), kind);
         assert_eq!(command.print(), expected_print);
     }
+}
+
+// `RunTest` passes the per-test fuzz directory to the child process through
+// the `ZX_FUZZ_PATH` environment variable.
+#[test]
+fn test_run_test_sets_fuzz_path_env() {
+    let folder = TempDir::new();
+    let script = folder.join("write-fuzz-path.sh");
+    let output = folder.join("fuzz-path.txt");
+
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nprintf '%s' \"$ZX_FUZZ_PATH\" > '{}'\n",
+            output.display()
+        ),
+    )
+    .unwrap();
+
+    let mut permissions = std::fs::metadata(&script).unwrap().permissions();
+    permissions.set_mode(0o755);
+    std::fs::set_permissions(&script, permissions).unwrap();
+
+    let fuzz_path = folder.join("build/fuzz/base/memcmp");
+    std::fs::create_dir_all(&fuzz_path).unwrap();
+    let stamp_path = folder.join("stamp");
+
+    let stamp_hash: Hash = 7;
+
+    RunTest {
+        path: static_str(&script),
+        stamp_hash,
+        stamp_path: static_str(&stamp_path),
+        fuzz_path: static_str(&fuzz_path),
+    }
+    .run();
+
+    assert_eq!(
+        std::fs::read_to_string(&output).unwrap(),
+        fuzz_path.to_str().unwrap()
+    );
+    assert_eq!(
+        std::fs::read(&stamp_path).unwrap(),
+        stamp_hash.to_le_bytes()
+    );
 }
 
 // Storing a file to the cache and loading it back must reproduce the exact

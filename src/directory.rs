@@ -100,7 +100,7 @@ pub fn create_dir_if_not_exists(path: &Path) {
             );
         } else if !path.is_dir() {
             panic!(
-                "Found a file that is not a directory at: `{}`. Expected a folder there.`",
+                "Found a file that is not a directory at: `{}`. Expected a folder there.",
                 path.display(),
             );
         }

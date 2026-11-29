@@ -11,6 +11,7 @@ fn test_simple() {
     let cfg = Config::parse_config(flags);
 
     assert_eq!(cfg.build_path, Path::new("/build123/out"));
+    assert_eq!(cfg.fuzz_path, Path::new("/build123/fuzz"));
     assert_eq!(cfg.cache_path, Path::new("/build123/cache"));
     assert_eq!(cfg.src_path, Path::new("/src123"));
 
@@ -130,6 +131,7 @@ fn test_relative_paths_are_resolved_from_cwd() {
 
     assert_eq!(cfg.src_path.to_path_buf(), cwd.join("relative-src"));
     assert_eq!(cfg.build_path.to_path_buf(), cwd.join("relative-build/out"));
+    assert_eq!(cfg.fuzz_path.to_path_buf(), cwd.join("relative-build/fuzz"));
     assert_eq!(
         cfg.cache_path.to_path_buf(),
         cwd.join("relative-build/cache")

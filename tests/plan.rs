@@ -309,6 +309,7 @@ fn check_run_test_task(
     task: &Task,
     interner: &Interner,
     build_path: &str,
+    fuzz_path: &str,
     entry_name: &str,
     test_name: &str,
 ) {
@@ -319,6 +320,7 @@ fn check_run_test_task(
         "{}/entry/{}/test/@stamp@/{}",
         build_path, entry_name, test_name
     );
+    let test_fuzz_path = format!("{}/{}/{}", fuzz_path, entry_name, test_name);
 
     assert_eq!(strs(interner, &task.inputs), vec![exe_path.as_str()]);
     assert_eq!(strs(interner, &task.outputs), vec![stamp_path.as_str()]);
@@ -327,6 +329,7 @@ fn check_run_test_task(
         Some(Command::RunTest(rt)) => {
             assert_eq!(rt.path, exe_path);
             assert_eq!(rt.stamp_path, stamp_path);
+            assert_eq!(rt.fuzz_path, test_fuzz_path);
             assert_ne!(rt.stamp_hash, 0);
         }
         _ => unreachable!(),
@@ -342,6 +345,7 @@ fn check_entry_tasks(
     info: &BuildInfo,
     eidx: usize,
     build_path: &str,
+    fuzz_path: &str,
     src_path: &str,
     lib_paths: &[String],
     cache_files_path: &str,
@@ -599,7 +603,14 @@ fn check_entry_tasks(
         );
         i += 1;
 
-        check_run_test_task(entry_tasks[i], interner, build_path, &entry_name, test_name);
+        check_run_test_task(
+            entry_tasks[i],
+            interner,
+            build_path,
+            fuzz_path,
+            &entry_name,
+            test_name,
+        );
         i += 1;
 
         let stamp_path = format!(
@@ -740,6 +751,7 @@ fn test_simple() {
     assert_eq!(tasks.len(), NUM_TASKS);
 
     let build_path = cfg.build_path.to_str().unwrap();
+    let fuzz_path = cfg.fuzz_path.to_str().unwrap();
     let src_path = cfg.src_path.to_str().unwrap();
     let cache_files_path = cfg.cache_path.to_str().unwrap();
 
@@ -808,6 +820,7 @@ fn test_simple() {
             &info,
             eidx,
             build_path,
+            fuzz_path,
             src_path,
             &lib_paths,
             cache_files_path,
@@ -934,6 +947,34 @@ fn test_simple() {
     }
 }
 
+// Every test gets a persistent fuzz directory. Repeated directory setup must
+// recreate the `out` tree without deleting the fuzz directories.
+#[test]
+fn test_fuzz_directories_are_persisted_across_setups() {
+    let folder = TempDir::new();
+    let cfg = make_config(folder.as_str());
+    make_baselib(Path::new(cfg.src_path));
+
+    let thread_pool = ThreadPool::new(8);
+    let ts = timestamp();
+    let mut cache_state = cache::load(cfg.cache_path, &thread_pool, ts);
+    let mut interner = Interner::new();
+    let info = scan::scan(cfg, &mut interner, &thread_pool, 0, &mut cache_state, ts);
+
+    directory::setup_build_directories(cfg, &info, &interner, &thread_pool);
+
+    let fuzz_path = cfg.fuzz_path.join("base").join("memcmp");
+    assert!(fuzz_path.is_dir());
+
+    let marker = fuzz_path.join("corpus");
+    std::fs::write(&marker, b"corpus data").unwrap();
+
+    directory::setup_build_directories(cfg, &info, &interner, &thread_pool);
+
+    assert!(cfg.build_path.join("entry/base/test").is_dir());
+    assert_eq!(std::fs::read(&marker).unwrap(), b"corpus data");
+}
+
 // `--emit-asm` adds an annotated assembly artifact next to every library, binary
 // and test object file. Each one is a compile + cache store on a cold cache
 // and a single cache load on a warm cache.
@@ -968,6 +1009,7 @@ fn test_asm() {
     assert_eq!(tasks.len(), 43 + 2 * 6);
 
     let build_path = cfg.build_path.to_str().unwrap();
+    let fuzz_path = cfg.fuzz_path.to_str().unwrap();
     let src_path = cfg.src_path.to_str().unwrap();
     let cache_files_path = cfg.cache_path.to_str().unwrap();
 
@@ -980,6 +1022,7 @@ fn test_asm() {
         &info,
         0,
         build_path,
+        fuzz_path,
         src_path,
         &lib_paths,
         cache_files_path,
@@ -1098,6 +1141,7 @@ fn check_tree(
     assert_eq!(tasks.len(), expected_total_tasks);
 
     let build_path = cfg.build_path.to_str().unwrap();
+    let fuzz_path = cfg.fuzz_path.to_str().unwrap();
     let src_path = cfg.src_path.to_str().unwrap();
     let cache_files_path = cfg.cache_path.to_str().unwrap();
 
@@ -1132,6 +1176,7 @@ fn check_tree(
             &info,
             eidx,
             build_path,
+            fuzz_path,
             src_path,
             &lib_paths,
             cache_files_path,
