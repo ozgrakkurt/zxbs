@@ -18,10 +18,10 @@ The build system itself is a normal Cargo project: Rust edition 2024, `panic = "
 - The human maintainer owns version control. Do not run git commands (`commit`, `branch`, `checkout`, `reset`, `stash`, `worktree`, etc.) or modify `.git`. Leave changes in the working tree.
 - Agents may be asked to write experimental code in `src/` to try an idea. That is allowed; the human decides what is kept. Do not assume agent-written `src/` code will be committed.
 - Do not add Rust dependencies without asking. `Cargo.toml` explains the policy: dependencies must be few, trusted, and hard to implement in-tree. Do not add async.
-- Do not hand-edit or delete generated/untracked build data unless the task is specifically about it: `target/`, any `<build-dir>/`, and `fuzz/corpus`, `fuzz/artifacts`, `fuzz/coverage`. Running builds and tests will update `target/` and temporary build directories normally.
+- Do not hand-edit or delete generated/untracked build data unless the task is specifically about it: `target/`, `fuzz/target/`, any build directory (`<build-dir>/`, default `build/`), and `fuzz/corpus`, `fuzz/artifacts`, `fuzz/coverage`. Running builds and tests will update these normally.
 - Only change what the task needs. Treat unfamiliar uncommitted changes as user work.
 - Keep `README.md` in sync for user-visible changes: CLI flags and defaults, project layout, directory layout, behavior, requirements, and workflow.
-- Do not add unit tests inside `src/`. All tests live in `tests/`; `src/lib.rs` exports the modules so private functions can still be tested.
+- Do not add unit tests inside `src/`. Regular tests live in `tests/` and fuzz targets live in `fuzz/fuzz_targets/`; `src/lib.rs` exports the modules so private functions can still be tested.
 - Follow the existing error style: most build-path code panics with a useful message, while parsing/validation logic has a panic-free `try_*` variant returning `Result<_, String>` or `Result<_, ()>`. Complex code should have a `Result`-returning implementation plus a thin panicking wrapper.
 - Comments explain *why* and record non-obvious invariants. Update them when behavior changes. The implementation walkthrough starts at `src/main.rs`.
 
@@ -90,7 +90,7 @@ The build system itself is a normal Cargo project: Rust edition 2024, `panic = "
 ### Task graph and commands
 
 - `Task` paths are interned `Str` indices. Every entry in a task's `inputs` must be produced by another task; source files are read directly by `Command`s and are not graph inputs. `Build` panics if no task can start, if an output is produced twice, or if not all tasks finish.
-- All external work goes through `src/command.rs`. Add new behavior as a `Command` variant with `print()`, `run()`, and `kind()` rather than calling subprocesses directly from `plan` or `build`.
+- All subprocess work for build tasks goes through `src/command.rs`; `scan`, `base_hash`, and `format` call their own tools directly. Add new build behavior as a `Command` variant with `print()`, `run()`, and `kind()` rather than calling subprocesses directly from `plan` or `build`.
 - `CompileModule` compiles a `.cppm` into both PCM and object in one clang invocation because it is roughly as fast as producing the PCM alone. Do not split that without measuring.
 - Assembly output is a separate compiler invocation because clang cannot emit an object file and explicit assembly in one run. `--emit-asm` covers library, binary, and test `.cc` files; module object files are deliberately excluded.
 - `ArchiveLib` intentionally accepts an empty input list. `LinkBinary` uses the library list returned by `collect_lib_path_list`, which must list dependencies *after* their dependents for static linking.
@@ -109,7 +109,8 @@ The build system itself is a normal Cargo project: Rust edition 2024, `panic = "
 
 - `Config` and interned strings are leaked to get `'static` lifetimes. Functions commonly take `&'static Config` and `&'static str`. Do not remove leaking without a broad, deliberate refactor.
 - The thread pool does not support recursive spawning; tasks submitted to it should not submit more tasks. Pipeline stages through `JoinSet` instead, as `directory.rs` and `scan.rs` demonstrate.
-- Build concurrency is `std::thread::available_parallelism()`, separate from the 128-thread IO pool.
+- `JoinSet` type-erases its result channel through `ErasedResult` so crossbeam's channel is not monomorphized for every result type. Keep the boxed payload and `downcast` in `join_next` when touching that code.
+- Build concurrency is capped at `std::thread::available_parallelism()`, but the tasks still run on the shared 128-thread pool.
 - The build lock is held for the whole build/test/run/clean operation. `fmt` deliberately does not take it and must not delete build output.
 
 ## C++ target constraints (important for fixtures)
@@ -159,7 +160,7 @@ Run these from the repository root. Both debug and release suites matter because
 - `tests/plan.rs` and `tests/end_to_end.rs` assert exact task and artifact counts. If you add a command, output, or cache store, update those constants and the explanatory comments.
 - `tests/end_to_end.rs` exercises a cold build and a fully cached warm rebuild. Keep both paths working; a change that breaks warm-cache dependency edges is a regression.
 - Do not run `cargo update` unless the task is specifically about dependency or lockfile updates.
-- `./check_all.sh` is the maintainer's full validation script: it runs `cargo update`, `cargo fmt --check`, clippy, debug and release tests, then `cargo +nightly update`, `cargo +nightly fmt --check`, and nightly clippy for `fuzz/`, and `make fuzz` unless `SKIP_FUZZ_TESTS=1`. It mutates both lockfiles and needs nightly with the `rustfmt` and `clippy` components plus `parallel`. Do not run it unless the task asks for full validation.
+- `./check_all.sh` is the maintainer's full validation script: it runs `cargo update`, `cargo fmt --check`, clippy, debug and release tests, then the nightly fuzz-folder checks (`cargo +nightly update --manifest-path=./fuzz/Cargo.toml`, `cargo +nightly fmt --check --manifest-path=./fuzz/Cargo.toml`, and clippy) and `make fuzz` unless `SKIP_FUZZ_TESTS=1`. It mutates both lockfiles and needs nightly with the `rustfmt` and `clippy` components plus `parallel`. Do not run it unless the task asks for full validation.
 - `./release.sh` runs `check_all.sh` with `SKIP_FUZZ_TESTS=1`, then builds the static musl release binary with nightly `-Z build-std=std,panic_abort`, `backtrace-trace-only`, and fat LTO (`--config 'profile.release.lto="fat"'`). It requires the nightly toolchain with the `rust-src`, `rustfmt`, and `clippy` components, and the target selected by `TARGET` (default `x86_64-unknown-linux-musl`). `TARGET_CPU` defaults to `znver4`; the GitHub release workflow runs it on every push to `main`. Do not run it unless the task asks for a release build.
 - Fuzz targets live in `fuzz/` with a separate manifest and are not part of default verification. Run them only when requested or when changing parser/graph/cache/WAL, deep-hash, build-scheduler, or tracer logic, and say so if they were not run. The fuzz folder has its own format and clippy commands.
 - `make fuzz` runs every fuzz target in parallel for `FUZZ_TIME` seconds (30 by default) and requires GNU `parallel` and `cargo-fuzz`.
