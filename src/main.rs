@@ -32,6 +32,8 @@ fn run() {
     match &subcommand {
         Subcommand::Clean => {
             directory::remove_dir_all(config.cache_path, &thread_pool);
+            directory::remove_dir_all(config.build_path, &thread_pool);
+            directory::remove_dir_all(config.fuzz_path, &thread_pool);
             return;
         }
         Subcommand::Fmt => {

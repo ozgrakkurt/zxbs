@@ -715,6 +715,8 @@ fn plan_test_build(
         .join("test");
     let src_path = config.src_path.join(entry_name).join("test");
 
+    let fuzz_base_path = config.fuzz_path.join(entry_name);
+
     let obj_hashes = &deep_hashes.test_object[entry_index];
     let exe_hashes = &deep_hashes.test_exe[entry_index];
     let stamp_hashes = &deep_hashes.test_stamp[entry_index];
@@ -743,6 +745,10 @@ fn plan_test_build(
         let stamp_path = build_path.join("@stamp@").join(test_name);
         let stamp_path_index = interner.insert(stamp_path.to_str().unwrap());
         let stamp_path = interner.get(stamp_path_index);
+
+        let fuzz_path = fuzz_base_path.join(test_name);
+        let fuzz_path_index = interner.insert(fuzz_path.to_str().unwrap());
+        let fuzz_path = interner.get(fuzz_path_index);
 
         let obj_hash = obj_hashes[test_idx];
         let exe_hash = exe_hashes[test_idx];
@@ -882,6 +888,7 @@ fn plan_test_build(
                         path: exe_path,
                         stamp_hash,
                         stamp_path,
+                        fuzz_path,
                     })),
                     entry_index,
                 });

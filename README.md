@@ -185,7 +185,7 @@ It is on the implementer to make sure fuzz tests terminate after some time unles
 Using the `--fuzz` flag also enables the `-fsanitize-coverage=trace-pc-guard` on clang so that can be used to access the coverage for implementing fuzz engines.
 The fuzz engine implementation is expected to hook into the clang sanitizer coverage to get this information as described in the [clang SanitizerCoverage documentation](https://clang.llvm.org/docs/SanitizerCoverage.html).
 
-The fuzz tests also have access to `ZX_FUZZ_PATH` macro which will point to a folder that is unique for that test file (`.cc`) and is persisted across runs. So
+The fuzz tests also have access to `ZX_FUZZ_PATH` environment variable which will point to a folder that is unique for that test file (`.cc`) and is persisted across runs. So
 this folder can be used for saving crashing inputs or a fuzz corpus to be used on later runs.
 
 *Warning:* `clean` subcommand deletes the fuzz folders.
@@ -221,7 +221,7 @@ disabled.
 There is no special benchmarking support in the build system. Binary targets should be sufficient for implementing some benchmarks and just printing the information to `STDOUT/STDERR` like
 regular binaries.
 
-The console output of binaries are directly piped to the console output of the build system so this output should be easily visible in the terminal.
+The console output of binaries are directed to the console output of the build system so this output should be easily visible in the terminal.
 
 ## Build Profiling
 
@@ -276,7 +276,7 @@ The build system doesn't detect or react to header dependencies and there is no 
 
 The rest of this document describes how the `zxbs` project is developed.
 
-This document mostly explains the workflow. Implementation is explained in source code comments starting from `src/lib.rs` and `src/main.rs`.
+This document mostly explains the workflow. Implementation is explained in source code comments starting from `src/main.rs`.
 
 ### LLM Usage
 

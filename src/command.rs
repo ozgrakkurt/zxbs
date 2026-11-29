@@ -339,6 +339,7 @@ pub struct RunTest {
     pub path: &'static str,
     pub stamp_hash: Hash,
     pub stamp_path: &'static str,
+    pub fuzz_path: &'static str,
 }
 
 impl RunTest {
@@ -352,7 +353,10 @@ impl RunTest {
     }
 
     pub fn run(&self) {
-        let output = match std::process::Command::new(self.path).output() {
+        let output = match std::process::Command::new(self.path)
+            .env("ZX_FUZZ_PATH", self.fuzz_path)
+            .output()
+        {
             Ok(out) => out,
             Err(e) => {
                 panic!(

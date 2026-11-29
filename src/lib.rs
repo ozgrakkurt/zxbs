@@ -9,6 +9,7 @@
 #![allow(clippy::let_and_return)]
 #![allow(clippy::unnecessary_sort_by)]
 #![allow(clippy::result_unit_err)]
+#![allow(clippy::collapsible_if)]
 
 pub mod base_hash;
 pub mod build;

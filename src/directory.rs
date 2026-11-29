@@ -1,3 +1,4 @@
+use std::io::ErrorKind as IoErrorKind;
 use std::path::{Path, PathBuf};
 
 use crate::config::Config;
@@ -89,6 +90,23 @@ pub fn remove_dir_all(root: &Path, thread_pool: &ThreadPool) {
     }
 }
 
+pub fn create_dir_if_not_exists(path: &Path) {
+    if let Err(e) = std::fs::create_dir(path) {
+        if e.kind() != IoErrorKind::AlreadyExists {
+            panic!(
+                "Failed to create directory at: `{}`. Error={:?}",
+                path.display(),
+                e
+            );
+        } else if !path.is_dir() {
+            panic!(
+                "Found a file that is not a directory at: `{}`. Expected a folder there.`",
+                path.display(),
+            );
+        }
+    }
+}
+
 pub fn create_build_directories(
     config: &Config,
     info: &BuildInfo,
@@ -118,6 +136,11 @@ pub fn create_build_directories(
         std::fs::create_dir(modules_build_path).unwrap();
     });
 
+    let fuzz_build_path = config.fuzz_path;
+    join_set.spawn(thread_pool, move || {
+        create_dir_if_not_exists(fuzz_build_path);
+    });
+
     join_set.join_all();
 
     // Level 1: children of the build directory.
@@ -127,6 +150,11 @@ pub fn create_build_directories(
         let entries_build_path = entries_build_path.join(entry_name);
         join_set.spawn(thread_pool, move || {
             std::fs::create_dir(entries_build_path).unwrap();
+        });
+
+        let entry_fuzz_path = fuzz_build_path.join(entry_name);
+        join_set.spawn(thread_pool, move || {
+            create_dir_if_not_exists(&entry_fuzz_path);
         });
     }
 
@@ -151,12 +179,14 @@ pub fn create_build_directories(
         join_set.spawn(thread_pool, move || {
             std::fs::create_dir(test_build_path).unwrap();
         });
+
+        // don't need fuzz here as fuzz paths are like <fuzz-dir>/<entry-name>/<test-name>
     }
 
     join_set.join_all();
 
     // Level 3: children of each entry's test directory.
-    for &entry_name_idx in info.name.iter() {
+    for (entry_idx, &entry_name_idx) in info.name.iter().enumerate() {
         let entry_name = interner.get(entry_name_idx);
         let test_stamp_path = entries_build_path
             .join(entry_name)
@@ -165,6 +195,15 @@ pub fn create_build_directories(
         join_set.spawn(thread_pool, move || {
             std::fs::create_dir(test_stamp_path).unwrap();
         });
+
+        let entry_fuzz_path = fuzz_build_path.join(entry_name);
+        for &test_name_idx in info.test[entry_idx].iter() {
+            let path = entry_fuzz_path.join(interner.get(test_name_idx));
+
+            join_set.spawn(thread_pool, move || {
+                create_dir_if_not_exists(&path);
+            });
+        }
     }
 
     join_set.join_all();
