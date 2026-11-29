@@ -1,58 +1,34 @@
-# zxbs
+# ZX Build System
 
-This is a build system for C++ projects that use C++20 modules.
+This is a build system for C++ projects that:
 
-It is only intended to work on linux x86_64 and it is assumed the underlying compiler tools are always clang/llvm.
+- Use [C++20 modules](https://clang.llvm.org/docs/StandardCPlusPlusModules.html) instead of header files.
+- Don't depend on any external code.
+- Don't depend on standard library, libc or any headers.
+- Target x86_64 linux using clang.
 
-Doesn't support depending on external code.
+## Features
 
-It is recommended to get familiar with [how C++ modules work in clang](https://clang.llvm.org/docs/StandardCPlusPlusModules.html) to understand what C++ modules are.
-
-This document is intended to be read from start to finish in order to be understood and be helpful in using or modifying this project. It is discouraged to use this project
-without reading and roughly understanding this document to the end.
-
-## Reason
-
-The main goal of this project to implement a build system for a very particular style of C++. I don't expect this to be useful to many people
-as it is missing a lot of features that people would want.
-
-The reason for publishing this project publicly is to just show my work and also I hope other people that want to implement something like this will find it
-worthwhile to explore and helpful for their learning.
-
-This build system was built for [zx](https://github.com/ozgrakkurt/zx). There are no other users of this build system other than `zx`.
-
-## Goals
-
-- Build shoud be as fast as possible with minimal overhead over the underlying clang calls and maximum parallelism.
-- Cache should be sufficient so re-compilation and re-testing is always practically instant even when clang is slow or when we are running slow tests like fuzz tests.
-- Caching and every other piece of the system should be as reliable and as well-tested as possible. User should never have to debug the build system.
-- Implicit directory structure so the C++ developer doesn't have to list every file they want to include in some other build system file.
-- Minimal number of dependencies.
-- Everything is built-in. For example user shouldn't need to implement clang-format using makefiles etc. they can just use `zxbs fmt`.
-- Features to make integrating fuzz tests easy.
-- Configuration options are minimal so we can make sure every option works with other options and there are no edge cases.
-- Built-in profiling tooling so it is very easy to visualize what is taking time in the build. This is crucial for both the user and the development of this tool.
-- Don't support unneeded things. There is no header (.h) support at all since we are building around modules.
+- Fast parallel and pipelined compilation.
+- Content hash based caching for build artifacts and test run results.
+- Built-in source code formatting using clang-format.
+- Build time profiling.
 
 ## Install
 
-Go into the project root and run:
-
-```
+```bash
 RUSTFLAGS="-C target-cpu=native" cargo install --path . --locked
 ```
 
-## Usage
-
-### CLI
+## CLI
 
 The form of the command is:
 
-*The flags CAN'T come after the subcommand or the subcommand-args, everything has to be in this order.*
-
-```
+```bash
 zxbs [flags] <subcommand> [subcommand-args]
 ```
+
+*Warning*: The flags CAN'T come after the subcommand or the subcommand-args, everything has to be in the specified order.
 
 Available flags are:
 - `--cxx=<clang_command_name>` defaults to `clang++`.
@@ -60,120 +36,193 @@ Available flags are:
 - `--clang-scan-deps=<clang_scan_deps_command_name>` defaults to `clang-scan-deps`.
 - `--clang-format=<clang_format_command_name>` defaults to `clang-format`.
 - `--opt-level=<level>`. This is directly passed to the c++ compiler via the `-O` flag. Defaults to `0`.
-- `--[no]-dev-mode`. Enables or disables the `-DZX_DEV` definition passed into the c++ code. Defaults to enabled.
-- `--[no]-debug-info`. Enables or disables debug info generation via c++ compiler flags like `-g`. Defaults to enabled.
-- `--[no]-fuzz`. Enables or disables compiler instrumentation for fuzzing and also controls the `-DZX_FUZZ` define passed into the c++ code. Defaults to disabled.
-- `--[no]-fuzz-unlimited`. Enables or disables the `-DZX_FUZZ_UNLIMITED` define passed into c++ code. This is intended to control whether if fuzz tests will run indefinitely
+- `--[no-]dev-mode`. Enables or disables the `-DZX_DEV` definition passed into the c++ code. Defaults to enabled. Intended to toggle extra assertions and safeguards.
+- `--[no-]debug-info`. Enables or disables debug info generation via c++ compiler flags like `-g`. Defaults to enabled. This also toggles frame pointer omittance.
+- `--[no-]fuzz`. Enables or disables compiler instrumentation for fuzzing and also controls the `-DZX_FUZZ` define passed into the c++ code. Defaults to disabled.
+- `--[no-]fuzz-unlimited`. Enables or disables the `-DZX_FUZZ_UNLIMITED` define passed into c++ code. This is intended to control whether if fuzz tests will run indefinitely
       or they will terminate after some time. Defaults to disabled.
 - `--src-dir=<path>`. Path to the source directory. Defaults to `src`.
-- `--build-dir=<path>`. Path to output build artifacts including the cache. Defaults to `build`.
-- `--[no]-time-trace`. Enables or disables the `chrome://tracing` formatted timing output generation. Disabled by default.
-- `--[no]-cxx-time-trace`. Enables or disables passing `-ftime-trace` flag to clang which makes it generate `chrome://tracing` formatted files per compilation unit. These
-  files can later be found in the build directory.
-- `--[no]-emit-asm`. Enables or disables generating annotated assembly with `-S -fverbose-asm` next to every library, binary and test object file.
-  Module object files are not emitted. The `.s` files are treated like any other build artifact and are stored in the cache. Disabled by default.
+- `--build-dir=<path>`. Path to build output directory. Defaults to `build`.
+- `--[no-]time-trace`. Enables or disables the build time profiling. Disabled by default.
+- `--[no-]emit-asm`. Enables or disables generating annotated assembly per object file. Disabled by default.
 
 Available subcommands are:
 - `run <entry_name:binary_name> [target_arg]*` -> Builds everything and then runs the indicated binary target. The [target_arg]* list is passed through to the binary that is being run.
 - `test [entry_name:test_name]` -> Builds everything and then runs the indicated test or runs all tests if there is no argument.
 - `build` -> Just builds everything.
 - `fmt` -> Formats all of the source files using clang-format.
-- `clean` -> Deletes the cache.
+- `clean` -> Deletes the build folder. This includes all build artifacts, the cache and fuzz files.
 
-### Directory Structure
+## Project Structure
 
-The C++ project is expected to have a particular directory structure.
+A project consists of `.cc`, `.cppm` and `deps` files organized into a fixed directory structure.
 
-The base src and build directories are configurable via CLI flags but the rest of the
-structure including the file extensions are fixed.
+C++ module files use the `.cppm` extension.
 
-The project consists of a number of entries.
+Regular C++ files use the `.cc` extension.
 
-Each entry has a module, library, binary and test part. And each entry folder has a `deps` file that is a regular text file that contains
-a list of the names of the dependencies of this entry, each on a seperate line.
+Dependencies between parts (entries) of the project are specified with `deps` files.
 
-The module part consists of `.cppm` (C++20 module) files. They implement the interfacing between the entries.
-They are expected to also contain some of implementation as (unlike the library part) they can be inlined across entries for optimization by the compiler.
-Each entry is expected to at least have a module file named `<entry_name>.cppm`, this is the root module file of the entry. Each root module file is expected to
-depend on all the other module files in the entry.
+- A project consists of entries.
+- An entry consists of module (`mod`), library (`lib`), test (`test`) and binary (`bin`) folders.
+- An entry may have a `deps` file which includes a newline seperated list of names of entries that this entry depends on.
+- Module folder consists of `.cppm` files. Each file is expected to export a submodule named `<entry_name>:<module_file_name>`.
+- Module folder is expected to contain a module file named `<entry_name>.cppm` which is expected to define the root module `<entry_name>`. The root module is expected re-export all submodules of that entry.
+- Library folder consists of `.cc` files. Each file is compiled into an object file (`.o`) and these files are archived to create a static library file (`.a`).
+- Test folder consists of `.cc` files. Each file is compiled into an object file (`.o`) and then linked to an executable file.
+- Binary folder consists of `.cc` files. Each file is compiled into an object file (`.o`) and then linked into an executable file.
 
-The library part is the regular `.cc` files you would expect in a c++ project. They just output object files and then get linked into a static library that gets
-linked into any executable that ends up depending on this entry.
+## Dependencies
 
-The binary part contains one `.cc` file per binary target. So each `.cc` file that is in the `bin` folder will generate an executable in the output.
+The two main outputs of an entry is the static library (`.a`) file and the root module interface.
 
-The test part also contains only `.cc` files. These `.cc` files are expected to be regular c++ programs that just return non-zero status codes and print error messages to stderr if a test fails.
+If an entry `A` depends on another entry `B` then all `.cc` and `.cppm` files of `A` can `import B;`.
 
-Binaries, tests and library files implicitly depend on their parent entry and whatever entries that their parent entry depends on. They can only import root modules of their parent entry or root modules
-of any other entry that their parent entry depends on.
+Imports of this form are *not* allowed: `import B:submodule;`. The module `B` already re-exports all of its submodules so this is never needed.
 
-All source files are scanned and found automatically. File extensions (.cppm/.cc) and expected locations of the source files are hardcoded into the implementation and can't be changed via configuration.
+Every executable output (binary or test) of `A` will be linked with all static library archives that are in the dependency chain. This includes the transitive dependencies
+that come from `B`. It also includes static library output of `A`.
 
-- src/
-  - <entry_name>
-    - bin
-      - <executable_name>.cc
-    - test
-      - <test_name>.cc
-    - lib
-      - <library_implementation_file>.cc
-    - mod
-      - <module_file_name>.cppm
-    - deps
+`.cc` files are allowed to `import A;` or `import B;`. They are not allowed to import transitive dependencies.
 
-- build/ (output)
-  - cache
-    - ..
-  - out
-    - mod
-      - <some_module_output>.pcm (these come from building the cppm files.)
-    - entry
-      - <entry_name>
-        - lib
-          - object files
-        - bin
-          - object files
-          - executables
-        - test
-          - test executables
-          - stamp
-            - test stamps that are emitted if a test runs successfully, used for cache purposes.
+`.cppm` files are allowed to import other submodules of `A` using `import :<other_submodule_name>;`.
 
-When `--emit-asm` is enabled, an annotated `.s` file is emitted next to every library, binary and test object file in the output tree.
+Both `.cc` and `.cppm` files are allowed to import direct dependencies of `A` using `import <entry_name>`.
 
-### Profiling
+## Tests
 
-Enabling the `--time-trace` flag makes the build system output a `time_trace.json` in the `build/out` directory.
+Using the regular `test` subcommand without an argument runs all tests.
 
-This file can be opened in a chromium browser by going to the `chrome://tracing` page and opening it.
+If a specific `<entry>:<test>` is passed when using the `test` command, then only the specified test is run.
 
-It can also be opened in `Perfetto`.
+Tests are expected to be regular binary files, the build system checks if the executable returns status code `0` to decide if a test succeded.
 
-This is crucial for keeping your project building fast. It is recommended to check the profiles as soon as you find the total
-build time getting longer and it is also recommended to check the uncached full build time of your c++ project from time to time using
-something like this:
+Successful tests are cached. So tests are expected to always be deterministic. Meaning they should always produce the same result.
 
+If a test fails then the build system will log the `STDERR` of the test executable into its own `STDERR`.
+
+## Fuzz Tests
+
+Fuzz tests are expected to be implemented as regular tests (as a `.cc` file under the `test` folder).
+
+Only difference is that they are expected to be controlled by `ZX_FUZZ` and `ZX_FUZZ_UNLIMITED` macro definitions.
+
+A fuzz test is expected to not do actual fuzzing unless the `ZX_FUZZ` macro is defined.
+
+Fuzz tests are expected to take a limited amount of time unless the `ZX_FUZZ_UNLIMITED` macro is defined.
+
+*Warning:* We run the fuzz tests as regular tests and we have a concurrency limit on any number of tests running at a time. So if fuzz tests take
+infinite time and there are more fuzz tests then the threads count of the CPU, then the test command will run forever and not even start some of the fuzz tests.
+It is on the implementer to make sure fuzz tests terminate after some time unless `ZX_FUZZ_UNLIMITED` macro is defined. The build system makes sure the
+`ZX_FUZZ_UNLIMITED` macro can only be defined when a specific test target is passed to the `test` subcommand so only that fuzz test will be running.
+
+Using the `--fuzz` flag also enables the `-fsanitize-coverage=trace-pc-guard` on clang so that can be used to access the coverage for implementing fuzz engines.
+
+The fuzz tests also have access to `ZX_FUZZ_PATH` macro which will point to a folder that is unique for that test file (`.cc`) and is persisted across runs. So
+this folder can be used for saving crashing inputs or a fuzz corpus to be used on later runs.
+
+*Warning:* `clean` subcommand deletes the fuzz folders.
+
+## Binaries
+
+Binaries are run using the `run` subcommand as explained in the `CLI` section.
+
+## No Libc
+
+The compiler is configured to not link libc so the c++ project is expected to provide implementations for `_start`, `memcpy`, `memcmp`, `strlen` and similar functions.
+
+It is possible to avoid implementing some of these functions if the project doesn't make clang generate calls to them. For example it is faily easy to avoid the need for
+a `memmove` implementation.
+
+## Assembly Output
+
+The `--emit-asm` flag can be used to generate annotated assembly output (`.s`) files in the build directory next to `.o` files.
+
+These files are intended to be helpful in debugging performance or code size issues or w/e issues require assembly output inspection.
+
+This flag is inteneded to be used with debug information, it doesn't put source location annotations into the assembly file if debug information is
+disabled.
+
+## Benchmarking
+
+There is no special benchmarking support in the build system. Binariy targets should be sufficient for implementing some benchmarks and just printing the information to `STDOUT/STDERR` like
+regular binaries.
+
+The console output of binaries are directly piped to the console output of the build system so this output should be easily visible in the terminal.
+
+## Build Profiling
+
+Build profiling is enabled via the `--time-trace` flag. It outputs a JSON file to the build directory. This JSON file can be viewed using `chrome://tracing` page on a chromium based browser.
+Or it can be viewed in other compatible tools like `perfetto UI`.
+
+This profiling is essential for keeping the build times of the C++ project low. It is also essential for developing this build system as we want to keep the builds fast.
+
+## Caching
+
+All build artifacts and successful test results are cached. The caching system is purely content hash based so changing a file back to an old state won't cause recompilations if that file
+was already compiled in that state before.
+
+Cache is stored in the build directory and is cleaned when `zxbs clean` command is run. It has a size limit so unused files will be removed over time.
+
+## Compiler Flags
+
+There is no way to configure the compiler other than specifying the flags documented in the `CLI` section.
+
+It is recommended to just inspect how flag sets are formed in `src/config.rs` to understand what specific flags are passed.
+
+## Base Library
+
+Projects using this build system can use the [zx](https://github.com/ozgrakkurt/zx) library as a base (standard) library.
+
+`zx` also acts as an example of how to use this build system.
+
+There is no external dependency feature in this build system.
+So the intended way to create a new project that uses `zx` is to just copy the source directory of `zx` into the source directory of the new
+project. Then it should be straigtforward to continue development from there.
+
+## Development of this Project
+
+The rest of this document describes how the `zxbs` project is developed.
+
+This document mostly explains the workflow, implementation is explained in source code comments starting from `src/lib.rs` and `src/main.rs`.
+
+### LLM Usage
+
+LLMs are used for doing code review, writing tests and exploration of new ideas. LLM written code in the  `src` folder should not be committed.
+
+### Testing, Linting and Formatting
+
+```bash
+cargo fmt
+cargo clippy --all-targets --all-features
+cargo test --all-targets --all-features
+cargo test --all-targets --all-features --release
 ```
-zxbs clean
-time zxbs --time-trace test
+
+### Writing Tests
+
+*Warning*: Basically all test are written by LLMs so it may not be a pleasant experience to try to figure out how to write a test by reading an existing one.
+
+All tests are written in the top level `tests/` folder. There are no unit tests.
+
+We export everything from `src/lib.rs` in order to make it possible for "private" functions to be tested.
+
+Tests should run very fast (practically instant), there shouldn't be long running or flaky tests.
+
+It is ok to do IO in tests but it should be simple, deterministic and be done in a temporary folder. Tests also make sure to at least try deleting the
+created files running the tests don't bloat the filesystem on the host computer over time.
+
+Large number of functions in the codebase are panicking and don't return result. If the function is sufficiently complex then it should be refactored to have an
+implementation part that does return a Result and then a panicking wrapper that is used elsewhere in the project. The Result-returning part can then be tested nicely.
+
+### Fuzz Tests
+
+Fuzz tests are located in the `fuzz` folder and can be run with regular `cargo +nightly fuzz` commands.
+
+`make fuzz` can be used to run all fuzz tests in parallel, each for 30 seconds.
+
+`fuzz` folder needs to be seperately linted and formatted by going into the folder and running:
+```bash
+cargo +nightly fmt
+cargo +nightly clippy --all-targets --all-features
 ```
-
-## Development (of `zxbs` project)
-
-### Test
-
-Regular tests:
-
-`cargo test --all-features --all-targets`
-
-Fuzz tests:
-
-`make fuzz`
-
-### Lint - Format
-
-`cargo clippy --all-targets --all-features`
-
-`cargo fmt`
-
-Go into the `fuzz` directory and repeat the commands with `cargo +nightly`.

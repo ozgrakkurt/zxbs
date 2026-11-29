@@ -101,17 +101,6 @@ fn test_opt_level_is_used_for_compiling_and_linking() {
     assert!(has_flag(cfg.ldflags, "-O3"));
 }
 
-// `--cxx-time-trace` is passed through to the compiler flags.
-#[test]
-fn test_cxx_time_trace_flag() {
-    let cfg = Config::parse_config(flags(&[("--cxx-time-trace", None)]));
-
-    assert!(has_flag(cfg.cxxflags, "-ftime-trace"));
-
-    let cfg = Config::parse_config(flags(&[]));
-    assert!(!has_flag(cfg.cxxflags, "-ftime-trace"));
-}
-
 #[test]
 fn test_fuzz_flags() {
     let cfg = Config::parse_config(flags(&[("--fuzz", None)]));

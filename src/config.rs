@@ -104,7 +104,6 @@ struct FlagCfg {
     fuzz: bool,
     fuzz_unlimited: bool,
     build_path: &'static Path,
-    cxx_time_trace: bool,
 }
 
 fn make_cxxflags(cfg: &FlagCfg) -> Vec<&'static str> {
@@ -186,10 +185,6 @@ fn make_cxxflags(cfg: &FlagCfg) -> Vec<&'static str> {
         )
         .leak(),
     );
-
-    if cfg.cxx_time_trace {
-        cxxflags.push("-ftime-trace");
-    }
 
     if cfg.debug_info {
         cxxflags.push("-g1");
@@ -383,7 +378,6 @@ impl Config {
         let src_dir = parse_str_arg(&mut flags, "--src-dir", "src");
         let build_dir = parse_str_arg(&mut flags, "--build-dir", "build");
         let time_trace = parse_bool_arg(&mut flags, "time-trace", false);
-        let cxx_time_trace = parse_bool_arg(&mut flags, "cxx-time-trace", false);
         let emit_asm = parse_bool_arg(&mut flags, "emit-asm", false);
 
         if !flags.is_empty() {
@@ -408,7 +402,6 @@ impl Config {
             debug_info,
             fuzz,
             build_path,
-            cxx_time_trace,
             fuzz_unlimited,
         };
         let cxxflags = make_cxxflags(&flag_cfg).leak();
