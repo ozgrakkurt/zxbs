@@ -1,3 +1,9 @@
+// This code scans the source directory to figure out the members of the project.
+// It also parses and validates module and entry dependencies.
+//
+// The heaviest part in this stage is calling `clang-scan-deps`. `clang-scan-deps` is very slow so we need to also
+// implement caching for `clang-scan-deps` calls in this stage.
+
 use std::io::ErrorKind as IoErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -102,6 +108,8 @@ impl BuildInfo {
         ))
     }
 
+    // Check if this subcommand is valid to run on this project.
+    // For example doing `test my_entry:my_test` isn't valid if the project doesn't contain that entry or test.
     pub fn check_subcommand(&self, interner: &mut Interner, subcommand: &Subcommand) {
         if let Err(msg) = self.try_check_subcommand(interner, subcommand) {
             panic!("{}", msg);
@@ -115,6 +123,13 @@ pub struct CppmDeps {
     pub provides: Vec<String>,
 }
 
+// Parse `clang-scan-deps` output format.
+//
+// We parse the dependencies for constructing the dependency graph of the entry.
+//
+// We also parse the provides part because we want to validate that the cppm files provide
+// exactly the right module interfaces. This just makes it easier to detect errors on the user side
+// and it also makes things easier to reason about after the scan stage.
 pub fn try_parse_p1689(contents: &[u8]) -> Result<CppmDeps, String> {
     let root = serde_json::from_slice::<serde_json::Value>(contents)
         .map_err(|e| format!("Failed to parse p1689 json: {}", e))?;
@@ -175,6 +190,7 @@ pub fn parse_p1689(contents: &[u8]) -> CppmDeps {
     try_parse_p1689(contents).unwrap_or_else(|e| panic!("{}", e))
 }
 
+// Run clang-scan-deps on the file at given path. Just returns the raw stdout output.
 fn run_scan_deps(config: &Config, path: &Path) -> Vec<u8> {
     let mut cmd = std::process::Command::new(config.clang_scan_deps);
     cmd.arg("-format=p1689")
@@ -204,6 +220,7 @@ fn run_scan_deps(config: &Config, path: &Path) -> Vec<u8> {
     output.stdout
 }
 
+// Parse the newline sepearated per-entry deps file.
 pub fn try_parse_deps_file(contents: &str) -> Result<Vec<String>, String> {
     let mut deps = Vec::new();
     let mut dedup = HashSet::default();
@@ -254,6 +271,7 @@ fn read_deps_file(path: PathBuf) -> Vec<String> {
     parse_deps_file(&path, contents.as_str())
 }
 
+// parse and validate filename of a source file.
 pub fn parse_file_name<'name>(
     path: &Path,
     expected_extension: &str,
@@ -336,6 +354,9 @@ struct ScanResult {
     deps: CppmDeps,
 }
 
+// Check that the module files provide the right C++ modules.
+// This is nice to do so we can show nice error messages and the rest of the program can be more sure
+// of the format of things.
 fn check_provides(
     interner: &Interner,
     entry_names: &[Str],
@@ -366,6 +387,9 @@ fn check_provides(
     }
 }
 
+// We first hash the files to figure out if we have a cached output of `clang-scan-deps` for them.
+// We also need the content-hash for these files in plan stage to construct the deep-hashes for source files
+// to determine if we can use the cached outputs.
 fn spawn_hash_scan_targets(
     entry_index: usize,
     entry_path: &Path,
@@ -399,6 +423,9 @@ fn spawn_hash_scan_targets(
     }
 }
 
+// Check if entry dependency graph has cycles.
+//
+// This issues a non-recursive version of the very basic graph cycle detenction algorithm.
 pub fn try_check_cyclic_dependencies_between_entries(
     interner: &Interner,
     entry_names: &[Str],
@@ -550,6 +577,11 @@ pub fn check_cyclic_dependencies_between_entries(
     }
 }
 
+// Check if module dependency graph of an entry has cycles.
+//
+// This issues a non-recursive version of the very basic graph cycle detenction algorithm.
+//
+// Basically the same as the cycle check function for entries above.
 pub fn try_check_cyclic_dependencies_between_module_parts(
     interner: &Interner,
     entry_name: Str,

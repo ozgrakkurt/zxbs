@@ -37,6 +37,8 @@ pub fn should_run_test(subcommand: &Subcommand, entry: &str, part: &str) -> bool
 }
 
 // checks if given binary should run according to the subcommand.
+//
+// If it should run, then this function returns Some(list_of_cli_arguments)
 pub fn should_run_binary(
     subcommand: &Subcommand,
     entry: &str,
@@ -191,6 +193,7 @@ fn plan_module_build(
 
     let mut local_pcm_paths: Vec<Str> = Vec::with_capacity(n_mod_parts);
     let mut local_object_paths: Vec<Str> = Vec::with_capacity(n_mod_parts);
+    // It is more convenient to pre-construct these because the module files can depend on each other.
     for &part_name in mod_parts.iter() {
         let part_name = interner.get(part_name);
         let part_pcm_path =

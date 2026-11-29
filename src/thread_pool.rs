@@ -1,3 +1,22 @@
+// Simple thread pool for implementing parallelism/concurrency.
+//
+// Essential abstraction here is the JoinSet which lets us spawn groups of similar tasks
+// and pipe the finishing ones into the next JoinSet.
+//
+// This style of threading makes it easy to avoid having multiple threads modify a central data structure. Because
+// we have sync points between each JoinSet.
+// It also let's us avoid complexity in the threadpool because there is no recursive spawning (tasks that are running in
+// the thread pool don't spawn other tasks.).
+//
+// You can find some clear examples of this style in directory.rs.
+//
+// We use crossbeam for channels because it is multi-consumer/multi-producer. Which means we can pass the same
+// consumer end to every thread in the threadpool, which leads to natural work stealing. crossbeam is also supposedly
+// lightweight and high performance so that might be helping the performance maybe?
+//
+// Keep in mind that the number of threads in this threadpool may be much larger than the number of CPU cores since we want to do
+// IO tasks on this threadpool too.
+
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use std::thread;
 

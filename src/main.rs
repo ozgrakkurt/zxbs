@@ -13,12 +13,16 @@ fn make_duration(start: &Instant) -> u64 {
 }
 
 fn run() {
+    // Parse the command line arguments to construct the config and the subcommand.
     let (config, subcommand) = config::Config::parse_cli();
 
     // It is ok to use more threads than the physical cpu count because the program does IO heavy
     // workloads in some parts.
+    //
+    // We don't use async or any other concurrency mechanism other than this threadpool.
     let thread_pool = ThreadPool::new(128);
 
+    // We do the formatting without taking a lock on the build directory since we won't touch that.
     match &subcommand {
         Subcommand::Fmt => {
             format::format(&thread_pool, config.clang_format, config.src_path);
@@ -27,10 +31,13 @@ fn run() {
         _ => {}
     }
 
+    // Acquire the build lock, this will be released when this function ends, which hopefully means no other
+    // build will be running while this one is running.
     let _build_lock = lock::BuildLock::acquire(config.build_lock_path);
 
     match &subcommand {
         Subcommand::Clean => {
+            // Just short circuit to handle the clean subcommand and exit.
             directory::remove_dir_all(config.cache_path, &thread_pool);
             directory::remove_dir_all(config.build_path, &thread_pool);
             directory::remove_dir_all(config.fuzz_path, &thread_pool);
@@ -43,12 +50,14 @@ fn run() {
         _ => {}
     }
 
+    // Leak these since it makes them easier to use in concurrent by giving them static lifetime.
+    // We don't care about leaking memory since this is a short running process.
     let config: &'static config::Config = Box::leak(Box::new(config));
-
     let interner: &'static mut interner::Interner = Box::leak(Box::new(interner::Interner::new()));
 
     let start_timestamp = timestamp();
 
+    // Used for generating the performance profile JSON.
     let tracer: &'static mut tracer::Tracer =
         Box::leak(Box::new(tracer::Tracer::new(start_timestamp)));
 

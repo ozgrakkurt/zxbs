@@ -1,3 +1,9 @@
+// We parse the command line to figure out the configuration here.
+//
+// We need to construct Config and Subcommand which indicate that the program will do.
+//
+// The code here also defines what flags we pass to the underlying tools like the C++ compiler, the linker etc.
+
 use std::path::{Path, PathBuf};
 
 use crate::common::check_name;

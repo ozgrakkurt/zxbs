@@ -1,3 +1,9 @@
+// Utility for constructing the project base hash, which will then be fed into the
+// deep_hashes of source files to determine if we need recompilation.
+//
+// We want to include things like the flags that were passed to our program, the version
+// of our program etc. in this hash so we correctly trigger recompiles if anything about our program changes.
+
 use std::os::unix::ffi::OsStrExt as _;
 
 use crate::config::Config;

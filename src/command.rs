@@ -1,3 +1,10 @@
+// Command abstraction to streamline the different tasks that the build system wants to run.
+//
+// This lets us keep the build stage simpler since it can only run Command::run and only care about the dependency graph between the abstract Commands.
+//
+// The plan stage will construct these commands based on the BuildInfo coming from the scan stage. Then the build stage executes the commands to finish
+// the build.
+
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -7,6 +14,14 @@ use crate::common::make_tmp_path;
 use crate::hash::{Hash, hash_bytes};
 use crate::interner::Str;
 
+// Compiles a cppm file into an object and a pcm file at once.
+//
+// We use this way of compiling a cppm file because it takes about the same
+// time as just generating the pcm file. We get the object file for free this way.
+//
+// This measurement might of course change with new clang versions or changes in this codebase (or the C++ codebase that is compiled?)
+// So sometime in the future, it might be a good idea to try the other variation of it which is compiling the object and pcm files seperately in parallel.
+// Probably not worth the effort of refactoring the code though as it will need changes both here and in the plan stage implementation.
 pub struct CompileModule {
     pub cxx: &'static str,
     pub cxxflags: &'static [&'static str],
@@ -77,6 +92,7 @@ impl CompileModule {
     }
 }
 
+// Compiles a regular c++ `.cc` file to an object file.
 pub struct CompileToObject {
     pub cxx: &'static str,
     pub cxxflags: &'static [&'static str],
@@ -209,6 +225,9 @@ impl CompileToAssembly {
     }
 }
 
+// Creates static library archive by combining the object files.
+//
+// This command (`llvm-ar`) does succeed even if the input list is empty which is convenient for us.
 pub struct ArchiveLib {
     pub ar: &'static str,
     pub output: &'static str,
@@ -269,6 +288,7 @@ impl ArchiveLib {
     }
 }
 
+// Link a binary file by combining the static libraries and the object file.
 pub struct LinkBinary {
     pub cxx: &'static str,
     pub ldflags: &'static [&'static str],
@@ -335,6 +355,8 @@ impl LinkBinary {
     }
 }
 
+// Run a test and create the stamp file if the test succeeds.
+// Also passes the $ZX_FUZZ_PATH env variable to the test binary while running it.
 pub struct RunTest {
     pub path: &'static str,
     pub stamp_hash: Hash,
@@ -389,6 +411,11 @@ impl RunTest {
     }
 }
 
+// Run a regular binary. This is different than tests because we don't buffer the command output, we just
+// direct it to our stdout/stderr so the user can instantly see the console output.
+//
+// We want this behavior because the binary might be a long running benchmark or just some long running program
+// like a web server or a simulation test.
 pub struct RunBinary {
     pub path: &'static str,
     pub args: &'static [&'static str],
@@ -538,6 +565,7 @@ impl CacheLoad {
     }
 }
 
+// Store a build artifact to the cache so it can be loaded later.
 pub struct CacheStore {
     pub cache_files_path: &'static str,
     pub file_path: &'static str,
@@ -577,6 +605,8 @@ impl CacheStore {
     }
 }
 
+// We could use a trait for this but listing like this here isn't too bad and
+// we do match on the kind enum in tracer.
 pub enum Command {
     CompileModule(CompileModule),
     CompileToObject(CompileToObject),

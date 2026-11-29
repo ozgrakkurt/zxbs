@@ -5,6 +5,9 @@ use std::path::Path;
 //
 // The lock is held for as long as this value is alive and released when it is
 // dropped (or when the process exits).
+//
+// It is important that the lock releases if the process abruptly exits instead of unrolling because
+// we use panic = abort on this project.
 pub struct BuildLock {
     _file: File,
 }

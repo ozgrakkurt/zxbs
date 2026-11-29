@@ -1,3 +1,10 @@
+// Just a simple interner to intern the paths/names etc. that the build system processes.
+//
+// This makes the memory footprint smaller and also makes the program run faster because we can compare
+// strings as just integers.
+//
+// The optimization aspect is all theory since it wasn't measured. This interner existed since the creation of the project.
+
 use crate::hash::HashMap;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]

@@ -1,3 +1,8 @@
+// This is the implementation of build profile JSON file generation.
+//
+// We just generate a JSON file that fits the `chrome://tracing` format which can be opened
+// in a chromium based browser and has good enough tooling for our use case.
+
 use crate::command::CommandKind;
 use crate::hash::HashMap;
 use crate::interner::{Interner, Str};

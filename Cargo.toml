@@ -3,16 +3,27 @@ name = "zxbs"
 version = "1.0.0"
 edition = "2024"
 
+# We want to use the real minimum number of dependencies.
+# The dependency has to be a very trusted package and it should be hard to implement inside the project.
+# We don't want anything async as we implement a simple thread pool for concurrency/parallelism.
 [dependencies]
+# Needed to parse `clang-scan-deps` output
 serde_json = "1"
+# Needed to determine the parallelism for build stage. We don't want to run more threads than the CPU has in build stage.
 num_cpus = "1"
+# Used for calculating content hashes for the caching system. It is also used to make HashMap/Hashset etc. faster.
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
+# Used for implementing the thread pool. This is really nice to use compared to std channels because it is multiple-consumer/multiple-producer.
+# Which means we are able to implement work stealing VERY easily with it.
 crossbeam-channel = "0.5"
+# Used for generating random names for temporary files to avoid conflicts.
 rand = { version = "0.10.2", features = ["thread_rng"] }
 
+# Don't want heavy test dependencies either because we really would like to keep the build/test loop fast.
 [dev-dependencies]
 libc = "0.2"
-serde_json = "1"
+
+# Use panic = abort to make the program more reliable and the executable a bit smaller.
 
 [profile.dev]
 panic = "abort"
