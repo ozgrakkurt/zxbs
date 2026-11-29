@@ -3,6 +3,8 @@
 // We just generate a JSON file that fits the `chrome://tracing` format which can be opened
 // in a chromium based browser and has good enough tooling for our use case.
 
+use std::fmt::Write as _;
+
 use crate::command::CommandKind;
 use crate::hash::HashMap;
 use crate::interner::{Interner, Str};
@@ -85,85 +87,95 @@ impl Tracer {
         self.data.push(entry);
     }
 
-    fn make_trace_event(
-        &self,
-        thread_id: usize,
-        start: u64,
-        duration: u64,
-        name: String,
-        category: String,
-        color: String,
-    ) -> serde_json::Value {
-        let mut obj = serde_json::Map::<String, serde_json::Value>::new();
-
-        obj.insert(
-            "pid".to_owned(),
-            serde_json::Value::Number(serde_json::Number::from(0)),
-        );
-        obj.insert(
-            "tid".to_owned(),
-            serde_json::Value::Number(serde_json::Number::from(thread_id)),
-        );
-        obj.insert(
-            "ts".to_owned(),
-            serde_json::Value::Number(serde_json::Number::from(start)),
-        );
-        obj.insert(
-            "ph".to_owned(),
-            serde_json::Value::String(String::from("X")),
-        );
-        obj.insert(
-            "dur".to_owned(),
-            serde_json::Value::Number(serde_json::Number::from(duration)),
-        );
-        obj.insert("name".to_owned(), serde_json::Value::String(name));
-        obj.insert("cat".to_owned(), serde_json::Value::String(category));
-        obj.insert("cname".to_owned(), serde_json::Value::String(color));
-
-        serde_json::Value::Object(obj)
-    }
-
     pub fn print_json(
         &self,
         interner: &Interner,
         top_level_timings: &HashMap<String, (u64, u64)>,
     ) -> String {
-        let mut events: Vec<serde_json::Value> = Vec::with_capacity(self.data.len());
+        let capacity =
+            64 + self.data.len().saturating_mul(128) + top_level_timings.len().saturating_mul(128);
+        let mut out = String::with_capacity(capacity);
+        out.push_str("{\"traceEvents\":[");
 
+        let mut first = true;
         for (name, timing) in top_level_timings.iter() {
-            events.push(self.make_trace_event(
-                0,
-                timing.0,
-                timing.1,
-                name.clone(),
-                name.clone(),
-                COLORS[0].to_owned(),
-            ));
+            if !first {
+                out.push(',');
+            }
+            first = false;
+            write_trace_event(&mut out, 0, timing.0, timing.1, name, name, COLORS[0]);
         }
 
         for entry in self.data.iter() {
-            let color = command_kind_to_color(entry.kind).to_owned();
-            events.push(self.make_trace_event(
+            if !first {
+                out.push(',');
+            }
+            first = false;
+
+            let name = format!(
+                "{}:{}",
+                interner.get(entry.entry_name),
+                interner.get(entry.part_name)
+            );
+            let category = format!("{:?}", entry.kind);
+            write_trace_event(
+                &mut out,
                 entry.slot_index + 1,
                 entry.start,
                 entry.duration,
-                format!(
-                    "{}:{}",
-                    interner.get(entry.entry_name),
-                    interner.get(entry.part_name)
-                ),
-                format!("{:?}", entry.kind),
-                color,
-            ));
+                &name,
+                &category,
+                command_kind_to_color(entry.kind),
+            );
         }
 
-        let mut out = serde_json::Map::<String, serde_json::Value>::new();
-        out.insert("traceEvents".to_owned(), serde_json::Value::Array(events));
-        out.insert(
-            "beginningOfTime".to_owned(),
-            serde_json::Value::Number(serde_json::Number::from(self.begin_timestamp)),
-        );
-
-        serde_json::to_string(&out).unwrap()
+        out.push_str("],\"beginningOfTime\":");
+        write!(&mut out, "{}", self.begin_timestamp).unwrap();
+        out.push('}');
+        out
     }
+}
+
+fn write_json_string(out: &mut String, value: &str) {
+    out.push('"');
+    for ch in value.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{08}' => out.push_str("\\b"),
+            '\u{0c}' => out.push_str("\\f"),
+            ch if (ch as u32) < 0x20 => {
+                write!(out, "\\u{:04x}", ch as u32).unwrap();
+            }
+            ch => out.push(ch),
+        }
+    }
+    out.push('"');
+}
+
+fn write_trace_event(
+    out: &mut String,
+    thread_id: usize,
+    start: u64,
+    duration: u64,
+    name: &str,
+    category: &str,
+    color: &str,
+) {
+    out.push_str("{\"pid\":0,\"tid\":");
+    write!(out, "{}", thread_id).unwrap();
+    out.push_str(",\"ts\":");
+    write!(out, "{}", start).unwrap();
+    out.push_str(",\"ph\":\"X\",\"dur\":");
+    write!(out, "{}", duration).unwrap();
+    out.push_str(",\"name\":");
+    write_json_string(out, name);
+    out.push_str(",\"cat\":");
+    write_json_string(out, category);
+    out.push_str(",\"cname\":");
+    write_json_string(out, color);
+    out.push('}');
 }

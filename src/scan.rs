@@ -130,55 +130,86 @@ pub struct CppmDeps {
 // We also parse the provides part because we want to validate that the cppm files provide
 // exactly the right module interfaces. This just makes it easier to detect errors on the user side
 // and it also makes things easier to reason about after the scan stage.
+fn p1689_parse_error(e: nojson::JsonParseError) -> String {
+    format!("Failed to parse p1689 json: {}", e)
+}
+
 pub fn try_parse_p1689(contents: &[u8]) -> Result<CppmDeps, String> {
-    let root = serde_json::from_slice::<serde_json::Value>(contents)
-        .map_err(|e| format!("Failed to parse p1689 json: {}", e))?;
-    let root = root
-        .as_object()
-        .ok_or_else(|| "p1689 root is not an object".to_owned())?;
+    let contents =
+        std::str::from_utf8(contents).map_err(|e| format!("Failed to parse p1689 json: {}", e))?;
+    let json = nojson::RawJson::parse(contents).map_err(p1689_parse_error)?;
+    let root = json.value();
+
+    if !root.kind().is_object() {
+        return Err("p1689 root is not an object".to_owned());
+    }
 
     let mut deps = Vec::new();
     let mut provides = Vec::new();
 
-    if let Some(rules) = root.get("rules") {
-        let rules = rules
-            .as_array()
-            .ok_or_else(|| "p1689 `rules` is not an array".to_owned())?;
-        for rule in rules.as_slice() {
-            let rule = rule
-                .as_object()
-                .ok_or_else(|| "p1689 rule is not an object".to_owned())?;
+    let Some(rules) = root
+        .to_member("rules")
+        .map_err(p1689_parse_error)?
+        .optional()
+    else {
+        return Ok(CppmDeps { deps, provides });
+    };
+    if !rules.kind().is_array() {
+        return Err("p1689 `rules` is not an array".to_owned());
+    }
 
-            if let Some(prov) = rule.get("provides") {
-                let prov = prov
-                    .as_array()
-                    .ok_or_else(|| "p1689 `provides` is not an array".to_owned())?;
-                for p in prov.as_slice() {
-                    let name = p
-                        .as_object()
-                        .ok_or_else(|| "p1689 provides entry is not an object".to_owned())?
-                        .get("logical-name")
-                        .ok_or_else(|| "p1689 provides entry has no logical-name".to_owned())?
-                        .as_str()
-                        .ok_or_else(|| "p1689 logical-name is not a string".to_owned())?;
-                    provides.push(name.to_owned());
-                }
+    for rule in rules.to_array().map_err(p1689_parse_error)? {
+        if !rule.kind().is_object() {
+            return Err("p1689 rule is not an object".to_owned());
+        }
+
+        if let Some(prov) = rule
+            .to_member("provides")
+            .map_err(p1689_parse_error)?
+            .optional()
+        {
+            if !prov.kind().is_array() {
+                return Err("p1689 `provides` is not an array".to_owned());
             }
-
-            if let Some(reqs) = rule.get("requires") {
-                let reqs = reqs
-                    .as_array()
-                    .ok_or_else(|| "p1689 `requires` is not an array".to_owned())?;
-                for p in reqs.as_slice() {
-                    let name = p
-                        .as_object()
-                        .ok_or_else(|| "p1689 requires entry is not an object".to_owned())?
-                        .get("logical-name")
-                        .ok_or_else(|| "p1689 requires entry has no logical-name".to_owned())?
-                        .as_str()
-                        .ok_or_else(|| "p1689 logical-name is not a string".to_owned())?;
-                    deps.push(name.to_owned());
+            for p in prov.to_array().map_err(p1689_parse_error)? {
+                if !p.kind().is_object() {
+                    return Err("p1689 provides entry is not an object".to_owned());
                 }
+                let name = p
+                    .to_member("logical-name")
+                    .map_err(p1689_parse_error)?
+                    .optional()
+                    .ok_or_else(|| "p1689 provides entry has no logical-name".to_owned())?;
+                if !name.kind().is_string() {
+                    return Err("p1689 logical-name is not a string".to_owned());
+                }
+                let name = name.to_unquoted_string_str().map_err(p1689_parse_error)?;
+                provides.push(name.into_owned());
+            }
+        }
+
+        if let Some(reqs) = rule
+            .to_member("requires")
+            .map_err(p1689_parse_error)?
+            .optional()
+        {
+            if !reqs.kind().is_array() {
+                return Err("p1689 `requires` is not an array".to_owned());
+            }
+            for p in reqs.to_array().map_err(p1689_parse_error)? {
+                if !p.kind().is_object() {
+                    return Err("p1689 requires entry is not an object".to_owned());
+                }
+                let name = p
+                    .to_member("logical-name")
+                    .map_err(p1689_parse_error)?
+                    .optional()
+                    .ok_or_else(|| "p1689 requires entry has no logical-name".to_owned())?;
+                if !name.kind().is_string() {
+                    return Err("p1689 logical-name is not a string".to_owned());
+                }
+                let name = name.to_unquoted_string_str().map_err(p1689_parse_error)?;
+                deps.push(name.into_owned());
             }
         }
     }

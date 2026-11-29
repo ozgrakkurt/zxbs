@@ -3,6 +3,18 @@ use zxbs::hash::HashMap;
 use zxbs::interner::Interner;
 use zxbs::tracer::{Entry, Tracer};
 
+fn member<'a, 'b>(value: nojson::RawJsonValue<'a, 'b>, name: &str) -> nojson::RawJsonValue<'a, 'b> {
+    value.to_member(name).unwrap().required().unwrap()
+}
+
+fn u64_member<'a, 'b>(value: nojson::RawJsonValue<'a, 'b>, name: &str) -> u64 {
+    u64::try_from(member(value, name)).unwrap()
+}
+
+fn str_member<'a, 'b>(value: nojson::RawJsonValue<'a, 'b>, name: &str) -> &'a str {
+    member(value, name).as_string_str().unwrap()
+}
+
 // The chrome tracing color scheme indexes each command kind gets.
 const KIND_COLORS: [(CommandKind, &str); 10] = [
     (CommandKind::CompileModule, "thread_state_running"),
@@ -48,11 +60,12 @@ fn test_tracer_print_json() {
     top_level_timings.insert("plan".to_owned(), (9, 10));
 
     let json = tracer.print_json(&interner, &top_level_timings);
-    let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let parsed = nojson::RawJson::parse(&json).unwrap();
+    let value = parsed.value();
 
-    assert_eq!(value["beginningOfTime"], 1234);
+    assert_eq!(u64_member(value, "beginningOfTime"), 1234);
 
-    let events = value["traceEvents"].as_array().unwrap();
+    let events: Vec<_> = member(value, "traceEvents").to_array().unwrap().collect();
     assert_eq!(events.len(), 2 + KIND_COLORS.len());
 
     // Top level timings run on the main thread (tid 0) with the first color
@@ -60,15 +73,21 @@ fn test_tracer_print_json() {
     for (name, &(ts, dur)) in top_level_timings.iter() {
         let event = events
             .iter()
-            .find(|event| event["name"] == name.as_str())
+            .copied()
+            .find(|event| str_member(*event, "name") == name.as_str())
             .unwrap();
 
-        assert_eq!(event["pid"], 0, "{}", name);
-        assert_eq!(event["tid"], 0, "{}", name);
-        assert_eq!(event["ts"], ts, "{}", name);
-        assert_eq!(event["dur"], dur, "{}", name);
-        assert_eq!(event["ph"], "X", "{}", name);
-        assert_eq!(event["cname"], "thread_state_iowait", "{}", name);
+        assert_eq!(u64_member(event, "pid"), 0, "{}", name);
+        assert_eq!(u64_member(event, "tid"), 0, "{}", name);
+        assert_eq!(u64_member(event, "ts"), ts, "{}", name);
+        assert_eq!(u64_member(event, "dur"), dur, "{}", name);
+        assert_eq!(str_member(event, "ph"), "X", "{}", name);
+        assert_eq!(
+            str_member(event, "cname"),
+            "thread_state_iowait",
+            "{}",
+            name
+        );
     }
 
     // Recorded entries are named `entry:part`, run on the thread of their
@@ -77,15 +96,16 @@ fn test_tracer_print_json() {
     for (slot_index, &(kind, color)) in KIND_COLORS.iter().enumerate() {
         let event = events
             .iter()
-            .find(|event| event["tid"] == (slot_index + 1))
+            .copied()
+            .find(|event| u64_member(*event, "tid") == (slot_index + 1) as u64)
             .unwrap();
 
-        assert_eq!(event["name"], "myapp:main");
-        assert_eq!(event["ts"], 100);
-        assert_eq!(event["dur"], 200);
-        assert_eq!(event["ph"], "X");
-        assert_eq!(event["cat"], format!("{:?}", kind));
-        assert_eq!(event["cname"], color);
+        assert_eq!(str_member(event, "name"), "myapp:main");
+        assert_eq!(u64_member(event, "ts"), 100);
+        assert_eq!(u64_member(event, "dur"), 200);
+        assert_eq!(str_member(event, "ph"), "X");
+        assert_eq!(str_member(event, "cat"), format!("{:?}", kind).as_str());
+        assert_eq!(str_member(event, "cname"), color);
     }
 }
 
@@ -98,8 +118,9 @@ fn test_tracer_empty() {
     let top_level_timings: HashMap<String, (u64, u64)> = HashMap::default();
 
     let json = tracer.print_json(&interner, &top_level_timings);
-    let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let parsed = nojson::RawJson::parse(&json).unwrap();
+    let value = parsed.value();
 
-    assert_eq!(value["beginningOfTime"], 42);
-    assert_eq!(value["traceEvents"].as_array().unwrap().len(), 0);
+    assert_eq!(u64_member(value, "beginningOfTime"), 42);
+    assert_eq!(member(value, "traceEvents").to_array().unwrap().count(), 0);
 }

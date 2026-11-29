@@ -1,3 +1,7 @@
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
 pub fn check_name(name_str: &str) -> Result<(), ()> {
     let name = name_str.as_bytes();
     if name.is_empty() {
@@ -49,5 +53,16 @@ pub fn try_parse_file_name<'name>(
 }
 
 pub fn make_tmp_path(output: &str) -> String {
-    format!("{}.{:x}.tmp", output, rand::random::<u128>())
+    // The process id distinguishes concurrent zxbs processes (which normally
+    // can't share a build dir due to the lock, but temp paths are also used
+    // outside of it), the timestamp distinguishes reused process ids and the
+    // counter distinguishes calls within this process.
+    let counter = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    format!(
+        "{}.{:x}-{:x}-{:x}.tmp",
+        output,
+        std::process::id(),
+        crate::timestamp::timestamp(),
+        counter
+    )
 }

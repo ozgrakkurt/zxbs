@@ -18,7 +18,14 @@ This is a build system for C++ projects that:
 
 Both the host and the target are required to be `x86_64-linux`.
 
-Build requires rust and cargo. Best way to install that is via [rustup](https://rust-lang.org/learn/get-started/).
+Download the latest static release binary into `~/.local/bin`:
+
+```bash
+curl -fL https://github.com/ozgrakkurt/zxbs/releases/latest/download/zxbs-x86_64-unknown-linux-musl -o ~/.local/bin/zxbs
+chmod +x ~/.local/bin/zxbs
+```
+
+Make sure `~/.local/bin` is in your `PATH`. The published binary is completely static and targets AMD Zen 4 (`znver4`). A new release is published automatically on every push to `main`.
 
 Runtime requirements:
 ```
@@ -34,12 +41,24 @@ These requirements can be installed by doing something like this on most linux d
 sudo pacman -S clang llvm lld
 ```
 
-Clone the repository. And run:
+## Build from source
+
+Building requires [rust](https://rust-lang.org/learn/get-started/). `release.sh` uses nightly, the `rust-src` component, and the musl target:
+
 ```bash
-RUSTFLAGS="-C target-cpu=native" cargo install --path . --locked
+rustup component add rust-src --toolchain nightly
+rustup target add x86_64-unknown-linux-musl --toolchain nightly
+./release.sh
 ```
 
-The `zxbs` executable should be installed and added to `$PATH` after this command finishes.
+`release.sh` targets AMD Zen 4 (`znver4`) by default; set `TARGET_CPU` to build for a different CPU, for example `TARGET_CPU=x86-64-v3 ./release.sh`.
+
+The resulting statically linked executable is at `target/x86_64-unknown-linux-musl/release/zxbs` To install it:
+
+```bash
+mkdir -p ~/.local/bin
+cp target/x86_64-unknown-linux-musl/release/zxbs ~/.local/bin/zxbs
+```
 
 ## CLI
 
@@ -283,7 +302,7 @@ This document mostly explains the workflow. Implementation is explained in sourc
 
 ### LLM Usage
 
-LLMs are used for doing code review, writing tests and exploration of new ideas. LLM written code in the `src` folder should not be committed.
+LLMs are used for doing code review, writing tests and exploration of new ideas. LLM written code in the `src` folder should not be committed without full review.
 
 ### Testing, Linting and Formatting
 
@@ -293,6 +312,8 @@ cargo clippy --all-targets --all-features
 cargo test --all-targets --all-features
 cargo test --all-targets --all-features --release
 ```
+
+`./check_all.sh` runs all of the above plus the nightly fuzz-folder checks and fuzz tests.
 
 ### Writing Tests
 

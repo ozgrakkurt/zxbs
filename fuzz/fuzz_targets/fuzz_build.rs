@@ -3,8 +3,6 @@
 use libfuzzer_sys::arbitrary::unstructured::Unstructured;
 use libfuzzer_sys::fuzz_target;
 
-use rand::SeedableRng as _;
-use rand::seq::SliceRandom;
 use std::collections::HashSet;
 use std::sync::OnceLock;
 use std::sync::{Arc, Mutex};
@@ -131,9 +129,17 @@ fuzz_target!(|fuzz_input: &[u8]| {
         Ok(s) => s,
         Err(_) => return,
     };
-    let mut rng = rand::rngs::StdRng::seed_from_u64(u64::try_from(rng_seed).unwrap());
 
-    tasks.shuffle(&mut rng);
+    // Deterministic Fisher-Yates shuffle driven by the fuzz input. This keeps
+    // exercising task order without pulling in a random number generator.
+    let mut state = u64::try_from(rng_seed).unwrap() | 1;
+    for i in (1..tasks.len()).rev() {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        let j = usize::try_from(state % u64::try_from(i + 1).unwrap()).unwrap();
+        tasks.swap(i, j);
+    }
 
     let concurrency = match fuzz_input.choose_index(8) {
         Ok(v) => v + 1,

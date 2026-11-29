@@ -108,7 +108,7 @@ The build system itself is a normal Cargo project: Rust edition 2024, `panic = "
 
 - `Config` and interned strings are leaked to get `'static` lifetimes. Functions commonly take `&'static Config` and `&'static str`. Do not remove leaking without a broad, deliberate refactor.
 - The thread pool does not support recursive spawning; tasks submitted to it should not submit more tasks. Pipeline stages through `JoinSet` instead, as `directory.rs` and `scan.rs` demonstrate.
-- Build concurrency is `num_cpus::get()`, separate from the 128-thread IO pool.
+- Build concurrency is `std::thread::available_parallelism()`, separate from the 128-thread IO pool.
 - The build lock is held for the whole build/test/run/clean operation. `fmt` deliberately does not take it and must not delete build output.
 
 ## C++ target constraints (important for fixtures)
@@ -157,7 +157,8 @@ Run these from the repository root. Both debug and release suites matter because
 - `tests/plan.rs` and `tests/end_to_end.rs` assert exact task and artifact counts. If you add a command, output, or cache store, update those constants and the explanatory comments.
 - `tests/end_to_end.rs` exercises a cold build and a fully cached warm rebuild. Keep both paths working; a change that breaks warm-cache dependency edges is a regression.
 - Do not run `cargo update` unless the task is specifically about dependency or lockfile updates.
-- `./all.sh` is the maintainer's full script: it runs `cargo update`, formatting checks, clippy, debug and release tests, then nightly fuzz-folder checks, `make fuzz`, and an install. It mutates lockfiles, needs nightly plus `parallel`, and installs the binary. Do not run it unless the task asks for full validation.
+- `./check_all.sh` is the maintainer's full validation script: it runs `cargo update`, formatting checks, clippy, debug and release tests, then nightly fuzz-folder checks and `make fuzz`. It mutates lockfiles and needs nightly plus `parallel`. Do not run it unless the task asks for full validation.
+- `./release.sh` runs the same validation with fuzz tests skipped, then builds the static musl release binary.
 - Fuzz targets live in `fuzz/` with a separate manifest and are not part of default verification. Run them only when requested or when changing parser/graph/cache/WAL logic, and say so if they were not run. The fuzz folder has its own format and clippy commands.
 - `make fuzz` runs every fuzz target in parallel for `FUZZ_TIME` seconds (30 by default) and requires GNU `parallel`.
 - Host requirements for the full test suite are the runtime tools listed in the README: `clang++`, `clang-scan-deps`, `llvm-ar`, `clang-format`, and `lld`.

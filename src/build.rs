@@ -79,7 +79,7 @@ impl<'a> Build<'a> {
             tasks,
             beginning,
             thread_pool,
-            num_cpus::get(),
+            std::thread::available_parallelism().map_or(1, |n| n.get()),
         )
     }
 

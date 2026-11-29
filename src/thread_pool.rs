@@ -18,9 +18,18 @@
 // IO tasks on this threadpool too.
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
+use std::any::Any;
+use std::marker::PhantomData;
 use std::thread;
 
 type Job = Box<dyn FnOnce() + Send + 'static>;
+
+// Use one concrete payload type for every result channel. Otherwise
+// crossbeam's generic channel implementation is monomorphized once for every
+// result type used by a JoinSet, which is a significant amount of duplicated
+// machine code. The box allocation is negligible compared to the work a task
+// does.
+type ErasedResult = Box<dyn Any + Send + 'static>;
 
 pub struct ThreadPool {
     sender: Sender<Job>,
@@ -43,13 +52,13 @@ impl ThreadPool {
         ThreadPool { sender: tx }
     }
 
-    fn spawn<F, T>(&self, tx: Sender<T>, f: F)
+    fn spawn<F, T>(&self, tx: Sender<ErasedResult>, f: F)
     where
         F: FnOnce() -> T + Send + 'static,
         T: Send + 'static,
     {
         let job: Job = Box::new(move || {
-            let _ = tx.send(f());
+            let _ = tx.send(Box::new(f()));
         });
 
         self.sender.send(job).unwrap();
@@ -57,21 +66,28 @@ impl ThreadPool {
 }
 
 pub struct JoinSet<T> {
-    rx: Receiver<T>,
-    tx: Sender<T>,
+    rx: Receiver<ErasedResult>,
+    tx: Sender<ErasedResult>,
     len: usize,
+    // The actual channel payload is type-erased. This marker keeps the public
+    // JoinSet<T> type without changing the channel's code generation.
+    _result_type: PhantomData<fn() -> T>,
 }
 
-impl<T> JoinSet<T> {
+impl<T: Send + 'static> JoinSet<T> {
     pub fn new() -> Self {
-        let (tx, rx) = unbounded::<T>();
-        Self { tx, rx, len: 0 }
+        let (tx, rx) = unbounded::<ErasedResult>();
+        Self {
+            tx,
+            rx,
+            len: 0,
+            _result_type: PhantomData,
+        }
     }
 
     pub fn spawn<F>(&mut self, thread_pool: &ThreadPool, f: F)
     where
         F: FnOnce() -> T + Send + 'static,
-        T: Send + 'static,
     {
         thread_pool.spawn(self.tx.clone(), f);
         self.len += 1;
@@ -95,7 +111,10 @@ impl<T> JoinSet<T> {
         assert!(self.len > 0);
         self.len -= 1;
 
-        Some(v)
+        Some(
+            *v.downcast::<T>()
+                .expect("JoinSet result has an unexpected type"),
+        )
     }
 
     pub fn join_all(&mut self) -> Vec<T> {

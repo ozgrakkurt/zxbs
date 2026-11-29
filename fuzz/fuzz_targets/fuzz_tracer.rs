@@ -8,6 +8,18 @@ use zxbs::hash::HashMap;
 use zxbs::interner::Interner;
 use zxbs::tracer::{Entry, Tracer};
 
+fn member<'a, 'b>(value: nojson::RawJsonValue<'a, 'b>, name: &str) -> nojson::RawJsonValue<'a, 'b> {
+    value.to_member(name).unwrap().required().unwrap()
+}
+
+fn u64_member<'a, 'b>(value: nojson::RawJsonValue<'a, 'b>, name: &str) -> u64 {
+    u64::try_from(member(value, name)).unwrap()
+}
+
+fn str_member<'a, 'b>(value: nojson::RawJsonValue<'a, 'b>, name: &str) -> &'a str {
+    member(value, name).as_string_str().unwrap()
+}
+
 const KINDS: [CommandKind; 9] = [
     CommandKind::CompileModule,
     CommandKind::CompileToObject,
@@ -62,23 +74,21 @@ fuzz_target!(|data: &[u8]| {
     }
 
     let json = tracer.print_json(&interner, &timings);
-    let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let parsed = nojson::RawJson::parse(&json).unwrap();
+    let root = parsed.value();
 
-    let events = parsed.get("traceEvents").unwrap().as_array().unwrap();
+    let events: Vec<_> = member(root, "traceEvents").to_array().unwrap().collect();
     assert_eq!(events.len(), n_timings + n_entries);
-    assert_eq!(
-        parsed.get("beginningOfTime").unwrap().as_u64().unwrap(),
-        begin
-    );
+    assert_eq!(u64_member(root, "beginningOfTime"), begin);
 
-    for event in events.iter() {
-        assert_eq!(event.get("pid").unwrap().as_u64().unwrap(), 0);
-        assert_eq!(event.get("ph").unwrap().as_str().unwrap(), "X");
-        assert!(event.get("dur").unwrap().is_u64());
-        assert!(event.get("ts").unwrap().is_u64());
-        assert!(event.get("tid").unwrap().is_u64());
-        assert!(event.get("name").unwrap().is_string());
-        assert!(event.get("cat").unwrap().is_string());
-        assert!(event.get("cname").unwrap().is_string());
+    for event in events {
+        assert_eq!(u64_member(event, "pid"), 0);
+        assert_eq!(str_member(event, "ph"), "X");
+        assert!(member(event, "dur").kind().is_integer());
+        assert!(member(event, "ts").kind().is_integer());
+        assert!(member(event, "tid").kind().is_integer());
+        assert!(member(event, "name").kind().is_string());
+        assert!(member(event, "cat").kind().is_string());
+        assert!(member(event, "cname").kind().is_string());
     }
 });
