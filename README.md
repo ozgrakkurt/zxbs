@@ -321,3 +321,10 @@ Fuzz tests are located in the `fuzz` folder and can be run with regular `cargo +
 cargo +nightly fmt
 cargo +nightly clippy --all-targets --all-features
 ```
+
+### Updating Lock Files
+
+Just run `cargo update`.
+
+Go to fuzz folder and `cargo +nightly update`.
+
