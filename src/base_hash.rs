@@ -6,6 +6,7 @@
 
 use std::os::unix::ffi::OsStrExt as _;
 
+use crate::common::run_command;
 use crate::config::Config;
 use crate::hash::{Hash, UnorderedHashCombiner, hash_bytes, hash_ordered};
 use crate::thread_pool::{JoinSet, ThreadPool};
@@ -17,10 +18,7 @@ fn spawn_read_version(
     join_set: &mut JoinSet<Hash>,
 ) {
     join_set.spawn(thread_pool, move || {
-        let output = match std::process::Command::new(bin_name)
-            .arg("--version")
-            .output()
-        {
+        let output = match run_command(std::process::Command::new(bin_name).arg("--version")) {
             Ok(out) => out,
             Err(e) => {
                 panic!("Failed to run `{} --version`\nError = {:?}\n", bin_name, e,);

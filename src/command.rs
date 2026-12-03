@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use crate::cache::write_wal_file as write_cache_wal_file;
-use crate::common::make_tmp_path;
+use crate::common::{make_tmp_path, run_command};
 use crate::hash::{Hash, hash_bytes};
 use crate::interner::Str;
 
@@ -53,15 +53,15 @@ impl CompileModule {
         let tmp_object_output = make_tmp_path(self.object_output);
         let tmp_pcm_output = make_tmp_path(self.pcm_output);
 
-        let output = match std::process::Command::new(self.cxx)
-            .args(self.cxxflags)
-            .arg(self.input)
-            .arg(format!("-fmodule-output={}", tmp_pcm_output))
-            .arg("-c")
-            .arg("-o")
-            .arg(&tmp_object_output)
-            .output()
-        {
+        let output = match run_command(
+            std::process::Command::new(self.cxx)
+                .args(self.cxxflags)
+                .arg(self.input)
+                .arg(format!("-fmodule-output={}", tmp_pcm_output))
+                .arg("-c")
+                .arg("-o")
+                .arg(&tmp_object_output),
+        ) {
             Ok(out) => out,
             Err(e) => {
                 panic!(
@@ -118,14 +118,14 @@ impl CompileToObject {
     pub fn run(&self) {
         let tmp_output = make_tmp_path(self.output);
 
-        let output = match std::process::Command::new(self.cxx)
-            .args(self.cxxflags)
-            .arg(self.input)
-            .arg("-c")
-            .arg("-o")
-            .arg(&tmp_output)
-            .output()
-        {
+        let output = match run_command(
+            std::process::Command::new(self.cxx)
+                .args(self.cxxflags)
+                .arg(self.input)
+                .arg("-c")
+                .arg("-o")
+                .arg(&tmp_output),
+        ) {
             Ok(out) => out,
             Err(e) => {
                 panic!(
@@ -195,7 +195,7 @@ impl CompileToAssembly {
             .arg("-o")
             .arg(&tmp_output);
 
-        let output = match command.output() {
+        let output = match run_command(&mut command) {
             Ok(out) => out,
             Err(e) => {
                 panic!(
@@ -253,12 +253,12 @@ impl ArchiveLib {
     pub fn run(&self) {
         let tmp_output = make_tmp_path(self.output);
 
-        let output = match std::process::Command::new(self.ar)
-            .arg("crs")
-            .arg(&tmp_output)
-            .args(self.inputs.as_slice())
-            .output()
-        {
+        let output = match run_command(
+            std::process::Command::new(self.ar)
+                .arg("crs")
+                .arg(&tmp_output)
+                .args(self.inputs.as_slice()),
+        ) {
             Ok(out) => out,
             Err(e) => {
                 panic!(
@@ -318,14 +318,14 @@ impl LinkBinary {
 
     pub fn run(&self) {
         let tmp_output = make_tmp_path(self.output);
-        let output = match std::process::Command::new(self.cxx)
-            .args(self.ldflags)
-            .arg("-o")
-            .arg(&tmp_output)
-            .arg(self.object)
-            .args(self.deps)
-            .output()
-        {
+        let output = match run_command(
+            std::process::Command::new(self.cxx)
+                .args(self.ldflags)
+                .arg("-o")
+                .arg(&tmp_output)
+                .arg(self.object)
+                .args(self.deps),
+        ) {
             Ok(out) => out,
             Err(e) => {
                 panic!(
@@ -375,10 +375,9 @@ impl RunTest {
     }
 
     pub fn run(&self) {
-        let output = match std::process::Command::new(self.path)
-            .env("ZX_FUZZ_PATH", self.fuzz_path)
-            .output()
-        {
+        let output = match run_command(
+            std::process::Command::new(self.path).env("ZX_FUZZ_PATH", self.fuzz_path),
+        ) {
             Ok(out) => out,
             Err(e) => {
                 panic!(
@@ -432,13 +431,13 @@ impl RunBinary {
     }
 
     pub fn run(&self) {
-        let output = match std::process::Command::new(self.path)
-            .stderr(std::process::Stdio::inherit())
-            .stdout(std::process::Stdio::inherit())
-            .stdin(std::process::Stdio::inherit())
-            .args(self.args)
-            .output()
-        {
+        let output = match run_command(
+            std::process::Command::new(self.path)
+                .stderr(std::process::Stdio::inherit())
+                .stdout(std::process::Stdio::inherit())
+                .stdin(std::process::Stdio::inherit())
+                .args(self.args),
+        ) {
             Ok(out) => out,
             Err(e) => {
                 panic!(
@@ -503,12 +502,12 @@ impl TestCmd {
 // none of zxbs's children can inherit it. `--preserve=mode` is needed because
 // the destination may be an executable and must keep its executable bits.
 fn copy_file_with_cp(source: &str, destination: &str) {
-    let output = match std::process::Command::new("cp")
-        .arg("--preserve=mode")
-        .arg(source)
-        .arg(destination)
-        .output()
-    {
+    let output = match run_command(
+        std::process::Command::new("cp")
+            .arg("--preserve=mode")
+            .arg(source)
+            .arg(destination),
+    ) {
         Ok(out) => out,
         Err(e) => {
             panic!(

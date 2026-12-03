@@ -7,6 +7,7 @@ edition = "2024"
 # The dependency has to be a very trusted package and it should be hard to implement inside the project.
 # We don't want anything async as we implement a simple thread pool for concurrency/parallelism.
 [dependencies]
+libc = "0.2"
 # Needed to parse `clang-scan-deps` output. nojson has no dependencies and no unsafe code.
 nojson = "0.3.15"
 # Used for calculating content hashes for the caching system. It is also used to make HashMap/Hashset etc. faster.
@@ -16,10 +17,6 @@ xxhash-rust = { version = "0.8", features = ["xxh3"] }
 crossbeam-channel = "0.5"
 # Used for generating random names for temporary files to avoid conflicts.
 rand = { version = "0.10.2", features = ["thread_rng"] }
-
-# Don't want heavy test dependencies either because we really would like to keep the build/test loop fast.
-[dev-dependencies]
-libc = "0.2"
 
 # Use panic = abort to make the program more reliable and the executable a bit smaller.
 # release.sh additionally rebuilds std with backtrace-trace-only to remove the

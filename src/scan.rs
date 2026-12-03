@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use crate::cache::CacheState;
 use crate::cache::write_wal_file as write_cache_wal_file;
-use crate::common::{check_name, make_tmp_path, try_parse_file_name};
+use crate::common::{check_name, make_tmp_path, run_command, try_parse_file_name};
 use crate::config::{Config, Subcommand};
 use crate::hash::{Hash, HashMap, HashSet, hash_bytes, hash_ordered, mix_hashes};
 use crate::interner::{Interner, Str};
@@ -230,7 +230,7 @@ fn run_scan_deps(config: &Config, path: &Path) -> Vec<u8> {
         .args(config.cxxflags)
         .arg("-c")
         .arg(path);
-    let output = match cmd.output() {
+    let output = match run_command(&mut cmd) {
         Ok(out) => out,
         Err(e) => {
             panic!(

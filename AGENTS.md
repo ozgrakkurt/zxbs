@@ -11,7 +11,7 @@ This file is for coding agents working in the `zxbs` repository. Read `README.md
 - Use a fixed source layout: entries containing `mod/`, `lib/`, `bin/`, `test/`, and an optional `deps` file.
 - Use `.cppm` for module interface files and `.cc` for regular source files.
 
-The build system itself is a normal Cargo project: Rust edition 2024, `panic = "abort"`, very few dependencies, and no async runtime. The runtime dependencies are `nojson`, `xxhash-rust`, `crossbeam-channel`, and `rand`; `libc` is dev-only. Concurrency is implemented with `thread_pool::ThreadPool` and `JoinSet`.
+The build system itself is a normal Cargo project: Rust edition 2024, `panic = "abort"`, very few dependencies, and no async runtime. The runtime dependencies are `nojson`, `xxhash-rust`, `crossbeam-channel`, `rand`, and `libc` (used to arm `PR_SET_PDEATHSIG` when spawning child processes). Concurrency is implemented with `thread_pool::ThreadPool` and `JoinSet`.
 
 ## Ground rules
 
@@ -64,7 +64,7 @@ The build system itself is a normal Cargo project: Rust edition 2024, `panic = "
 | `src/lock.rs` | Exclusive build-directory lock. |
 | `src/format.rs` | Source scan and `clang-format` runner for `zxbs fmt`. |
 | `src/tracer.rs` | `chrome://tracing`-compatible JSON generation. |
-| `src/common.rs` | Name/filename validation and unique temporary path generation. |
+| `src/common.rs` | `run_command` subprocess spawning with a parent-death signal, name/filename validation, and unique temporary path generation. |
 | `src/timestamp.rs` | Unix timestamp in microseconds. |
 
 ## Non-negotiable invariants
@@ -90,7 +90,7 @@ The build system itself is a normal Cargo project: Rust edition 2024, `panic = "
 ### Task graph and commands
 
 - `Task` paths are interned `Str` indices. Every entry in a task's `inputs` must be produced by another task; source files are read directly by `Command`s and are not graph inputs. `Build` panics if no task can start, if an output is produced twice, or if not all tasks finish.
-- All subprocess work for build tasks goes through `src/command.rs`; `scan`, `base_hash`, and `format` call their own tools directly. Add new build behavior as a `Command` variant with `print()`, `run()`, and `kind()` rather than calling subprocesses directly from `plan` or `build`.
+- All subprocess work for build tasks goes through `src/command.rs`; `scan`, `base_hash`, and `format` call their own tools directly. Every subprocess is spawned through `common::run_command`, which arms `PR_SET_PDEATHSIG` so children die with `zxbs`; do not call `Command::output`/`status` directly. Add new build behavior as a `Command` variant with `print()`, `run()`, and `kind()` rather than calling subprocesses directly from `plan` or `build`.
 - `CompileModule` compiles a `.cppm` into both PCM and object in one clang invocation because it is roughly as fast as producing the PCM alone. Do not split that without measuring.
 - Assembly output is a separate compiler invocation because clang cannot emit an object file and explicit assembly in one run. `--emit-asm` covers library, binary, and test `.cc` files; module object files are deliberately excluded.
 - `ArchiveLib` intentionally accepts an empty input list. `LinkBinary` uses the library list returned by `collect_lib_path_list`, which must list dependencies *after* their dependents for static linking.
