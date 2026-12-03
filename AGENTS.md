@@ -115,14 +115,14 @@ The build system itself is a normal Cargo project: Rust edition 2024, `panic = "
 
 ## C++ target constraints (important for fixtures)
 
-The integration tests in `tests/end_to_end.rs` compile C++ fixtures for real. Fixture code in `tests/make_folders/` must respect these rules:
+The integration tests in `tests/end_to_end.rs` and `tests/plan.rs` compile C++ fixtures for real, and `tests/scan.rs` runs `clang-scan-deps` over them. Fixture code in `tests/make_folders/` must respect these rules:
 
 - Layout is `<src>/<entry>/mod/<entry>.cppm` (required root module) plus optional `lib/`, `bin/`, `test/` folders and a `deps` file.
 - Every `.cppm` must provide exactly one module interface: `<entry>` for the root module or `<entry>:<submodule>` otherwise. The root module must import every submodule of its entry.
 - `.cc` files may be ordinary translation units or module implementation units (`module <entry>;`), but must not provide a module interface.
 - `deps` is a newline-separated list of direct entry dependencies. Duplicates and self-dependencies are rejected.
-- A source file may import its own entry's root module and the root modules of direct dependencies. It may not import transitive dependencies or `B:submodule` from another entry.
-- Module files may import sibling submodules with `import :name;`.
+- A `.cc` file may import its own entry's root module and the root modules of direct dependencies. It may not import transitive dependencies or `B:submodule` from another entry.
+- A `.cppm` file may import sibling submodules with `import :name;` and the root modules of direct dependencies, but not its own entry's root module.
 - Targets are built with `--target=x86_64-linux-none`, `-nostdlib++`, `-nostdlib`, and `-nostdinc`. There are no standard headers and no macros except build-system/compiler definitions such as `ZX_DEV`, `ZX_DEBUG_INFO`, `ZX_FUZZ`, and `ZX_FUZZ_UNLIMITED`.
 - Programs must provide required runtime pieces themselves (`_start`, `memcpy`, `memcmp`, `strlen`, and similar as needed).
 - A test is successful when its executable exits with status `0`. Tests must be deterministic because successful runs are cached.
@@ -164,7 +164,7 @@ Run these from the repository root. Both debug and release suites matter because
 - `./release.sh` runs `check_all.sh` with `SKIP_FUZZ_TESTS=1`, then builds the static musl release binary with nightly `-Z build-std=std,panic_abort`, `backtrace-trace-only`, and fat LTO (`--config 'profile.release.lto="fat"'`). It requires the nightly toolchain with the `rust-src`, `rustfmt`, and `clippy` components, and the target selected by `TARGET` (default `x86_64-unknown-linux-musl`). `TARGET_CPU` defaults to `znver4`; the GitHub release workflow runs it on every push to `main`. Do not run it unless the task asks for a release build.
 - Fuzz targets live in `fuzz/` with a separate manifest and are not part of default verification. Run them only when requested or when changing parser/graph/cache/WAL, deep-hash, build-scheduler, or tracer logic, and say so if they were not run. The fuzz folder has its own format and clippy commands.
 - `make fuzz` runs every fuzz target in parallel for `FUZZ_TIME` seconds (30 by default) and requires GNU `parallel` and `cargo-fuzz`.
-- Host requirements for the full test suite are the runtime tools listed in the README: `clang++`, `clang-scan-deps`, `llvm-ar`, `clang-format`, and `lld`. `release.sh` additionally needs nightly with its `rust-src`, `rustfmt`, and `clippy` components and the selected target installed.
+- Both the host and the target must be `x86_64-linux`. Host requirements for the full test suite are the runtime tools listed in the README: `clang++`, `clang-scan-deps`, `llvm-ar`, `clang-format`, and `lld`. `release.sh` additionally needs nightly with its `rust-src`, `rustfmt`, and `clippy` components and the selected target installed.
 
 ## Review checklist
 

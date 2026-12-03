@@ -14,6 +14,10 @@ This is a build system for C++ projects that:
 - Built-in source code formatting using clang-format.
 - Build time profiling.
 
+## Example
+
+[zx](https://github.com/ozgrakkurt/zx) is an example codebase that uses this build system.
+
 ## Install
 
 Both the host and the target are required to be `x86_64-linux`.
@@ -272,16 +276,6 @@ It is recommended to just inspect how flag sets are formed in `src/config.rs` to
 Formatting uses a fixed `clang-format` config that uses 4-spaces for indentation and is based on `LLVM` style.
 
 All `.cc` and `.cppm` files are formatted when running the `fmt` subcommand.
-
-## Base Library
-
-Projects using this build system can use the [zx](https://github.com/ozgrakkurt/zx) library as a base (standard) library.
-
-`zx` also acts as an example of how to use this build system.
-
-There is no external dependency feature in this build system.
-So the intended way to create a new project that uses `zx` is to just copy the source directory of `zx` into the source directory of the new
-project. It should be straightforward to continue development from there.
 
 ## Function Inlining Across Source Files
 
