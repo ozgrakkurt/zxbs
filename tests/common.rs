@@ -166,7 +166,7 @@ fn test_run_command_child_dies_with_parent() {
             let mut command = Command::new("sh");
             command.args([
                 "-c",
-                "echo $$ > \"$1\"; exec sleep 30",
+                "echo $$ > \"$1.tmp\" && mv \"$1.tmp\" \"$1\"; exec sleep 30",
                 "sh",
                 &thread_pid_file,
             ]);
