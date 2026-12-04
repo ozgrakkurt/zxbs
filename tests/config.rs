@@ -61,7 +61,61 @@ fn test_default_flag_values() {
     assert!(!has_flag(cfg.cxxflags, "-momit-leaf-frame-pointer"));
 
     // Debug info is on by default so the linker shouldn't strip symbols.
-    assert!(!has_flag(cfg.ldflags, "-Wl,-s"));
+    assert!(!has_flag(cfg.ldflags, "-s"));
+
+    // These are compile-time features. They must stay in `cxxflags` even though
+    // the direct linker does not accept them on its command line.
+    assert!(has_flag(cfg.cxxflags, "-fno-pic"));
+    assert!(has_flag(cfg.cxxflags, "-fno-pie"));
+    assert!(has_flag(cfg.cxxflags, "-nostdinc"));
+    assert!(has_flag(cfg.cxxflags, "--target=x86_64-linux-none"));
+}
+
+#[test]
+fn test_linker_defaults_to_lld() {
+    let cfg = Config::parse_config(HashMap::default());
+    assert_eq!(cfg.linker, "ld.lld");
+
+    // Linker flags are passed directly to the linker, with no `-Wl,` prefixes or
+    // driver-side linker selection.
+    assert!(has_flag(cfg.ldflags, "-m"));
+    assert!(has_flag(cfg.ldflags, "elf_x86_64"));
+    assert!(has_flag(cfg.ldflags, "-z"));
+    assert!(has_flag(cfg.ldflags, "defs"));
+    assert!(has_flag(cfg.ldflags, "--gc-sections"));
+    assert!(has_flag(cfg.ldflags, "-static"));
+    assert!(!cfg.ldflags.iter().any(|flag| flag.starts_with("-Wl,")));
+    assert!(!cfg.ldflags.iter().any(|flag| flag.starts_with("-fuse-ld=")));
+
+    // Compiler-driver-only flags must not reach the linker directly.
+    assert!(!has_flag(cfg.ldflags, "-nostdinc"));
+    assert!(!has_flag(cfg.ldflags, "--target=x86_64-linux-none"));
+    assert!(!has_flag(cfg.ldflags, "-fno-pic"));
+    assert!(!has_flag(cfg.ldflags, "-fno-pie"));
+}
+
+#[test]
+fn test_linker_flag_is_used_verbatim() {
+    // `--linker` names the executable directly. Bare names are not rewritten to
+    // `ld.<name>`, so `--linker=lld` runs `lld` and `--linker=ld.lld` runs
+    // `ld.lld`.
+    for value in ["lld", "ld.lld", "/opt/bin/mold"] {
+        let cfg = Config::parse_config(flags(&[("--linker", Some(value))]));
+        assert_eq!(cfg.linker, value);
+    }
+}
+
+// Only `--linker` is accepted; `--ld` is not an alias for it.
+#[test]
+#[should_panic(expected = "unexpected flags")]
+fn test_ld_alias_is_rejected() {
+    Config::parse_config(flags(&[("--ld", Some("lld"))]));
+}
+
+#[test]
+#[should_panic(expected = "Expected a value for flag `--linker`")]
+fn test_linker_flag_without_a_value_is_rejected() {
+    Config::parse_config(flags(&[("--linker", None)]));
 }
 
 #[test]
@@ -91,15 +145,17 @@ fn test_negative_bool_flags() {
     assert!(has_flag(cfg.cxxflags, "-fomit-frame-pointer"));
     assert!(has_flag(cfg.cxxflags, "-momit-leaf-frame-pointer"));
 
-    assert!(has_flag(cfg.ldflags, "-Wl,-s"));
+    assert!(has_flag(cfg.ldflags, "-s"));
 }
 
 #[test]
-fn test_opt_level_is_used_for_compiling_and_linking() {
+fn test_opt_level_is_used_for_compiling() {
     let cfg = Config::parse_config(flags(&[("--opt-level", Some("3"))]));
 
     assert!(has_flag(cfg.cxxflags, "-O3"));
-    assert!(has_flag(cfg.ldflags, "-O3"));
+    // Optimization level is a compiler-driver option; the linker is invoked
+    // directly and does not take it.
+    assert!(!has_flag(cfg.ldflags, "-O3"));
 }
 
 #[test]

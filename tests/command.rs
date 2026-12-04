@@ -70,14 +70,14 @@ fn make_commands() -> Vec<(Command, CommandKind, &'static str)> {
         ),
         (
             Command::LinkBinary(LinkBinary {
-                cxx: "clang++",
+                linker: "ld.lld",
                 ldflags: &["-static"],
                 output: "bin",
                 object: "main.o",
                 deps: &["lib1.a", "lib2.a"],
             }),
             CommandKind::LinkBinary,
-            "<cxx> <ldflags> -o bin main.o lib1.a lib2.a",
+            "<linker> <ldflags> -o bin main.o lib1.a lib2.a",
         ),
         (
             Command::RunBinary(RunBinary {
@@ -305,7 +305,7 @@ fn test_archive_lib_failure_panics() {
 #[should_panic(expected = "Linking a binary failed")]
 fn test_link_binary_failure_panics() {
     LinkBinary {
-        cxx: failing_tool(),
+        linker: failing_tool(),
         ldflags: &[],
         output: "bin",
         object: "main.o",

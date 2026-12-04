@@ -37,7 +37,7 @@ clang++
 clang-scan-deps
 llvm-ar
 clang-format
-lld  
+lld
 ```
 
 These requirements can be installed by doing something like this on most linux distros:
@@ -79,6 +79,7 @@ Available flags are:
 - `--ar=<archiver>` defaults to `llvm-ar`.
 - `--clang-scan-deps=<clang_scan_deps_command_name>` defaults to `clang-scan-deps`.
 - `--clang-format=<clang_format_command_name>` defaults to `clang-format`.
+- `--linker=<linker>`. Linker executable. Defaults to `ld.lld`.
 - `--opt-level=<level>`. This is directly passed to the c++ compiler via the `-O` flag. Defaults to `0`.
 - `--[no-]dev-mode`. Enables or disables the `-DZX_DEV` definition passed into the c++ code. Defaults to enabled. Intended to toggle extra assertions and safeguards.
 - `--[no-]debug-info`. Enables or disables debug info generation via c++ compiler flags like `-g`. Defaults to enabled. This also toggles frame pointer omittance and the `-DZX_DEBUG_INFO` macro.

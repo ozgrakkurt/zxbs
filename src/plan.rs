@@ -639,7 +639,7 @@ fn plan_bin_build(
                 inputs: input_indices,
                 outputs: output_indices,
                 command: Some(Command::LinkBinary(LinkBinary {
-                    cxx: config.cxx,
+                    linker: config.linker,
                     ldflags: config.ldflags,
                     output: exe_path,
                     object: obj_path,
@@ -841,7 +841,7 @@ fn plan_test_build(
                 inputs: input_indices,
                 outputs: output_indices,
                 command: Some(Command::LinkBinary(LinkBinary {
-                    cxx: config.cxx,
+                    linker: config.linker,
                     ldflags: config.ldflags,
                     output: exe_path,
                     object: obj_path,

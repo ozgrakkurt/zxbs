@@ -32,6 +32,7 @@ pub struct Config {
     pub ar: &'static str,
     pub clang_scan_deps: &'static str,
     pub clang_format: &'static str,
+    pub linker: &'static str,
     pub cxxflags: &'static [&'static str],
     pub ldflags: &'static [&'static str],
     pub build_path: &'static Path,
@@ -226,32 +227,23 @@ fn make_cxxflags(cfg: &FlagCfg) -> Vec<&'static str> {
 
 fn make_ldflags(cfg: &FlagCfg) -> Vec<&'static str> {
     let mut ldflags = vec![
-        "-march=native",
-        // use llvm linker
-        "-fuse-ld=lld",
+        // The target is always x86_64 linux. Pass the emulation explicitly so
+        // the linker does not depend on its own default.
+        "-m",
+        "elf_x86_64",
         // don't allow undefined references
-        "-Wl,-z,defs",
+        "-z",
+        "defs",
         // remove unused sections
-        "-Wl,--gc-sections",
-        // disable some c++ features
-        "-fno-exceptions",
-        "-fno-rtti",
-        "-nostdlib++",
-        "-fno-threadsafe-statics",
+        "--gc-sections",
+        // static executable
         "-static",
         // disable libc
         "-nostdlib",
-        "-nostdinc",
-        "--target=x86_64-linux-none",
-        // no pie
-        "-fno-pic",
-        "-fno-pie",
     ];
 
-    ldflags.push(format!("-O{}", cfg.opt_level).leak());
-
     if !cfg.debug_info {
-        ldflags.push("-Wl,-s");
+        ldflags.push("-s");
     }
 
     ldflags
@@ -377,6 +369,7 @@ impl Config {
         let ar = parse_str_arg(&mut flags, "--ar", "llvm-ar");
         let clang_scan_deps = parse_str_arg(&mut flags, "--clang-scan-deps", "clang-scan-deps");
         let clang_format = parse_str_arg(&mut flags, "--clang-format", "clang-format");
+        let linker = parse_str_arg(&mut flags, "--linker", "ld.lld");
         let opt_level = parse_str_arg(&mut flags, "--opt-level", "0");
         let dev_mode = parse_bool_arg(&mut flags, "dev-mode", true);
         let debug_info = parse_bool_arg(&mut flags, "debug-info", true);
@@ -420,6 +413,7 @@ impl Config {
             ar,
             clang_scan_deps,
             clang_format,
+            linker,
             build_path,
             build_lock_path,
             fuzz_path,

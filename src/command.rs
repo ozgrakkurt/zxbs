@@ -290,7 +290,7 @@ impl ArchiveLib {
 
 // Link a binary file by combining the static libraries and the object file.
 pub struct LinkBinary {
-    pub cxx: &'static str,
+    pub linker: &'static str,
     pub ldflags: &'static [&'static str],
     pub output: &'static str,
     pub object: &'static str,
@@ -301,7 +301,7 @@ impl LinkBinary {
     pub fn print(&self) -> String {
         let mut out = String::with_capacity(1024);
 
-        out.push_str("<cxx> <ldflags> -o ");
+        out.push_str("<linker> <ldflags> -o ");
 
         out.push_str(self.output);
 
@@ -319,7 +319,7 @@ impl LinkBinary {
     pub fn run(&self) {
         let tmp_output = make_tmp_path(self.output);
         let output = match run_command(
-            std::process::Command::new(self.cxx)
+            std::process::Command::new(self.linker)
                 .args(self.ldflags)
                 .arg("-o")
                 .arg(&tmp_output)

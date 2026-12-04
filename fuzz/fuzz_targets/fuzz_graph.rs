@@ -22,6 +22,7 @@ fn config() -> &'static Config {
         ar: "",
         clang_scan_deps: "",
         clang_format: "",
+        linker: "ld.lld",
         cxxflags: &[],
         ldflags: &[],
         build_path: Path::new("/build"),

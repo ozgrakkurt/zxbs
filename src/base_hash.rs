@@ -63,7 +63,7 @@ pub fn calculate_base_hash(config: &Config, thread_pool: &ThreadPool) -> Hash {
         self_exe_hash
     });
 
-    for bin_name in [config.cxx, config.ar, config.clang_scan_deps] {
+    for bin_name in [config.cxx, config.ar, config.clang_scan_deps, config.linker] {
         spawn_read_version(bin_name, thread_pool, &mut join_set);
     }
 

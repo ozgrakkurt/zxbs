@@ -296,7 +296,7 @@ fn check_link_task(
 
     match &task.command {
         Some(Command::LinkBinary(lb)) => {
-            assert_eq!(lb.cxx, "clang++");
+            assert_eq!(lb.linker, "ld.lld");
             assert_eq!(lb.output, exe_path);
             assert_eq!(lb.object, obj_path);
             assert_eq!(lb.deps.to_vec(), as_strs(lib_paths));
