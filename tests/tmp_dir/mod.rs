@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 // O_TMPFILE can only create unnamed regular files, but these tests need real
 // directory trees. The anonymous file is therefore used to reserve a unique
 // name: the directory is named after the anonymous inode and the open fd keeps
-// that inode alive for as long as the directory exists, so no two tests can
-// pick the same name. The directory is removed when the guard is dropped.
+// that inode alive for as long as the directory exists, so no two live tests
+// can pick the same name. The directory is removed when the guard is dropped.
 pub struct TempDir {
     path: PathBuf,
     _token: OwnedFd,
@@ -34,7 +34,19 @@ impl TempDir {
                         _token: token,
                     };
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                // The name is this token's inode and the token is still open,
+                // so no *live* TempDir can use that name. The directory was
+                // therefore left behind by a test process that aborted
+                // (panic = "abort" skips Drop) and is stale.
+                //
+                // Remove it instead of just retrying: filesystems that reuse
+                // the inode we just released (ext4 does) would hand back the
+                // same inode, and thus the same existing name, forever, which
+                // hung the test suite. Removing the stale directory also
+                // keeps the temp base from growing without bound.
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    std::fs::remove_dir_all(&path).unwrap();
+                }
                 Err(e) => panic!("failed to create {}: {e}", path.display()),
             }
         }

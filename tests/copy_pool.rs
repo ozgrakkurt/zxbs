@@ -1,4 +1,5 @@
 use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use zxbs::copy_pool::{CopyPool, CopyTask};
@@ -97,4 +98,83 @@ fn test_concurrent_copies() {
             format!("contents-{i}"),
         );
     }
+}
+
+// The pool exists to keep writable descriptors out of the process-wide
+// descriptor table. The copy tests above would also pass if the workers shared
+// that table, so this checks the invariant itself.
+#[test]
+fn test_workers_have_private_file_descriptor_tables() {
+    let folder = TempDir::new();
+
+    // The probe is opened before the pool, so a worker that still shares the
+    // process descriptor table keeps seeing it.
+    let probe = folder.join("probe");
+    std::fs::write(&probe, b"probe").unwrap();
+    let probe_path = std::fs::canonicalize(&probe).unwrap();
+    let _probe = std::fs::File::open(&probe_path).unwrap();
+
+    let before = thread_ids();
+    let pool = CopyPool::new(1);
+
+    // A worker detaches before it handles its first job, so waiting for this
+    // copy to finish guarantees the worker's descriptor table is final.
+    let source = folder.join("source");
+    let destination = folder.join("destination");
+    std::fs::write(&source, b"source").unwrap();
+    pool.copy(CopyTask {
+        source: source.to_str().unwrap().to_owned(),
+        destination: destination.to_str().unwrap().to_owned(),
+    })
+    .unwrap();
+
+    let workers: Vec<libc::pid_t> = thread_ids()
+        .into_iter()
+        .filter(|tid| !before.contains(tid))
+        .collect();
+    assert!(!workers.is_empty(), "the CopyPool worker did not start");
+
+    for tid in workers {
+        let targets = fd_targets(tid);
+
+        // The worker has only stdin/stdout/stderr and cannot see the probe.
+        assert!(
+            targets.len() <= 3,
+            "worker {tid} kept descriptors from the shared table: {targets:?}",
+        );
+        assert!(
+            !targets.contains(&probe_path),
+            "worker {tid} still sees the process-wide descriptor table: {targets:?}",
+        );
+    }
+
+    // Sanity check: the probe really is in the shared table the workers would
+    // have inherited.
+    let current_tid = unsafe { libc::syscall(libc::SYS_gettid) } as libc::pid_t;
+    assert!(
+        fd_targets(current_tid).contains(&probe_path),
+        "the probe descriptor is missing from the calling thread",
+    );
+}
+
+fn thread_ids() -> Vec<libc::pid_t> {
+    std::fs::read_dir("/proc/self/task")
+        .unwrap()
+        .map(|entry| {
+            entry
+                .unwrap()
+                .file_name()
+                .to_str()
+                .unwrap()
+                .parse()
+                .unwrap()
+        })
+        .collect()
+}
+
+fn fd_targets(tid: libc::pid_t) -> Vec<PathBuf> {
+    std::fs::read_dir(format!("/proc/self/task/{tid}/fd"))
+        .unwrap()
+        .map(|entry| std::fs::read_link(entry.unwrap().path()).unwrap())
+        .collect()
 }

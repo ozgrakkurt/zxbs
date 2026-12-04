@@ -1119,9 +1119,11 @@ pub fn scan(
                 let output_size = u32::try_from(raw.len()).unwrap();
                 let deps = parse_p1689(&raw);
 
-                // Write the cache entry directly, without a temporary file and
-                // a rename: it runs on the CopyPool, so its writable descriptor
-                // never reaches the shared descriptor table while other scan
+                // The write runs on the CopyPool, which produces the entry at
+                // a temporary path and renames it into place, so a crash cannot
+                // leave a partial cache entry. The temporary file's writable
+                // descriptor lives only in the worker's private descriptor
+                // table, so it never reaches the shared table while other scan
                 // tasks fork clang.
                 if let Err(e) = copy_pool.write(cache_path.to_str().unwrap().to_owned(), raw) {
                     panic!(

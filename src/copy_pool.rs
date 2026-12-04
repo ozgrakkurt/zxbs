@@ -6,10 +6,10 @@
 //
 // Doing that on a regular thread is dangerous: every thread shares the
 // process-wide descriptor table, and the copy/write holds a writable descriptor
-// for the destination while it runs. Any thread can fork a compiler/linker in
-// that window and the child inherits the descriptor (`O_CLOEXEC` only closes it
-// at exec, not at fork). If the destination is later renamed onto a test
-// executable, exec'ing it fails with ETXTBSY until the forked child execs.
+// for the artifact while it runs. Any thread can fork a compiler/linker in that
+// window and the child inherits the descriptor (`O_CLOEXEC` only closes it at
+// exec, not at fork). If the artifact is a test executable, exec'ing it fails
+// with ETXTBSY until the forked child execs.
 //
 // Each worker therefore starts with
 // `close_range(3, ~0, CLOSE_RANGE_UNSHARE)`: one syscall gives it a private
@@ -17,12 +17,20 @@
 // writes are invisible to the rest of the process and to children forked by
 // other threads, and descriptors other threads open are invisible to it.
 //
+// Jobs still publish atomically: each one produces a unique temporary file next
+// to the destination and renames it into place, so a crash can never leave a
+// partial file at the destination. The temporary file's writable descriptor is
+// opened in the worker's private table, so the rename does not reintroduce the
+// ETXTBSY problem above.
+//
 // This pool is deliberately separate from `thread_pool::ThreadPool` because it
 // has to control the state of its threads. Never do cache file writes on the
 // general thread pool.
 
 use crossbeam_channel::{Sender, unbounded};
 use std::thread;
+
+use crate::common::make_tmp_path;
 
 // A single file copy job.
 pub struct CopyTask {
@@ -61,8 +69,17 @@ impl CopyPool {
                         Task::Copy {
                             source,
                             destination,
-                        } => std::fs::copy(&source, &destination).map(|_| ()),
-                        Task::Write { destination, data } => std::fs::write(&destination, data),
+                        } => {
+                            let tmp_path = make_tmp_path(&destination);
+                            std::fs::copy(&source, &tmp_path)
+                                .map(|_| ())
+                                .and_then(|()| std::fs::rename(&tmp_path, &destination))
+                        }
+                        Task::Write { destination, data } => {
+                            let tmp_path = make_tmp_path(&destination);
+                            std::fs::write(&tmp_path, &data)
+                                .and_then(|()| std::fs::rename(&tmp_path, &destination))
+                        }
                     };
                     // The caller always waits and has no use for a closed
                     // result channel, so send unconditionally.

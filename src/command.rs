@@ -583,12 +583,13 @@ impl CacheLoad {
         // It is crucial to copy (not rewrite) the file so it keeps the same
         // permissions; the output may be an executable.
         //
-        // The copy writes the output directly, without a temporary file and a
-        // rename: it runs on the CopyPool, so the writable descriptor for the
-        // output never reaches the process-wide descriptor table. Cache loads
-        // are often used for test binaries that are executed right after being
-        // loaded, and a descriptor visible to another thread's forked child
-        // would keep the executable busy (ETXTBSY). See copy_pool.rs.
+        // The copy runs on the CopyPool, which writes a temporary file next to
+        // the output and renames it into place. The temporary file's writable
+        // descriptor lives only in the worker's private descriptor table, so a
+        // forked child of another thread cannot inherit it and keep the
+        // executable busy (ETXTBSY). Cache loads are often used for test
+        // binaries that are executed right after being loaded. See
+        // copy_pool.rs.
         if let Err(e) = self.copy_pool.copy(CopyTask {
             source: cache_path,
             destination: self.output_path.to_owned(),
@@ -628,10 +629,11 @@ impl CacheStore {
         // It is crucial to copy (not rewrite) the file so it keeps the same
         // permissions; it may be an executable.
         //
-        // Write the cache file directly, without a temporary file and a
-        // rename: the copy runs on the CopyPool, so its writable descriptor
-        // never reaches the process-wide descriptor table and cannot leak into
-        // a forked child. See copy_pool.rs.
+        // The copy runs on the CopyPool, which writes a temporary file next to
+        // the cache file and renames it into place. That keeps a crash from
+        // truncating an existing cache entry, and the temporary file's
+        // writable descriptor lives only in the worker's private descriptor
+        // table, so it cannot leak into a forked child. See copy_pool.rs.
         if let Err(e) = self.copy_pool.copy(CopyTask {
             source: self.file_path.to_owned(),
             destination: cache_path.clone(),
