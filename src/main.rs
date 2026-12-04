@@ -3,6 +3,7 @@
 use std::time::Instant;
 use zxbs::base_hash::calculate_base_hash;
 use zxbs::config::Subcommand;
+use zxbs::copy_pool::CopyPool;
 use zxbs::hash::HashMap;
 use zxbs::thread_pool::ThreadPool;
 use zxbs::timestamp::timestamp;
@@ -30,6 +31,19 @@ fn run() {
         }
         _ => {}
     }
+
+    // Cache copies and in-memory cache writes run on their own pool whose
+    // workers detach their file descriptor tables, so a writable cache
+    // descriptor is never inherited by a child forked from another thread. The
+    // pool is created before the build lock and every other long-lived
+    // descriptor, so the workers' private tables only contain the standard
+    // streams.
+    //
+    // Cache file writes are short and IO bound, so one worker per CPU core is
+    // plenty; the build itself is also limited by the CPU count.
+    let copy_pool: &'static CopyPool = Box::leak(Box::new(CopyPool::new(
+        std::thread::available_parallelism().map_or(1, |n| n.get()),
+    )));
 
     // Acquire the build lock, this will be released when this function ends, which hopefully means no other
     // build will be running while this one is running.
@@ -90,6 +104,7 @@ fn run() {
         config,
         interner,
         &thread_pool,
+        copy_pool,
         base_hash,
         &mut cache_state,
         start_timestamp,
@@ -115,6 +130,7 @@ fn run() {
         &mut cache_state,
         base_hash,
         start_timestamp,
+        copy_pool,
     );
     top_level_timings.insert("Plan".to_owned(), (plan_start, make_duration(&t0)));
 

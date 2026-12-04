@@ -4,6 +4,7 @@ use std::path::Path;
 
 use zxbs::cache;
 use zxbs::config::{Config, Subcommand};
+use zxbs::copy_pool::CopyPool;
 use zxbs::hash::{HashMap, hash_ordered};
 use zxbs::interner::{Interner, Str};
 use zxbs::scan::{
@@ -19,6 +20,11 @@ use make_folders::{make_baselib, make_chain, make_diamond, make_iolib, make_myap
 
 mod tmp_dir;
 use tmp_dir::TempDir;
+
+fn copy_pool() -> &'static CopyPool {
+    static POOL: std::sync::OnceLock<CopyPool> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| CopyPool::new(2))
+}
 
 // A scanned source tree together with the config it was scanned with. The
 // temp directory is kept alive because the checks read the source files back
@@ -51,7 +57,15 @@ fn make_tree(setup: impl FnOnce(&Path)) -> (Tree, BuildInfo, Interner) {
 
     let mut interner = Interner::new();
 
-    let info = scan(cfg, &mut interner, &thread_pool, 0, &mut cache_state, ts);
+    let info = scan(
+        cfg,
+        &mut interner,
+        &thread_pool,
+        copy_pool(),
+        0,
+        &mut cache_state,
+        ts,
+    );
 
     (
         Tree {

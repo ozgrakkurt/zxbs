@@ -5,6 +5,7 @@ use zxbs::base_hash::calculate_base_hash;
 use zxbs::build::Build;
 use zxbs::command::Command;
 use zxbs::config::{Config, Subcommand};
+use zxbs::copy_pool::CopyPool;
 use zxbs::hash::HashMap;
 use zxbs::interner::Interner;
 use zxbs::plan::plan;
@@ -18,6 +19,11 @@ use make_folders::{make_baselib, make_iolib, make_myapp};
 
 mod tmp_dir;
 use tmp_dir::TempDir;
+
+fn copy_pool() -> &'static CopyPool {
+    static POOL: std::sync::OnceLock<CopyPool> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| CopyPool::new(4))
+}
 
 // The source tree contains 3 entries with a total of 52 build artifacts that
 // get stored to the cache. A fully cached rebuild produces one cache load
@@ -59,6 +65,7 @@ fn test_smoke() {
             cfg,
             &mut interner,
             &thread_pool,
+            copy_pool(),
             base_hash,
             &mut cache_state,
             ts,
@@ -75,6 +82,7 @@ fn test_smoke() {
             &mut cache_state,
             base_hash,
             ts,
+            copy_pool(),
         );
         assert_eq!(tasks.len(), 93);
 
@@ -125,6 +133,7 @@ fn test_smoke() {
             cfg,
             &mut interner,
             &thread_pool,
+            copy_pool(),
             base_hash,
             &mut cache_state,
             ts,
@@ -140,6 +149,7 @@ fn test_smoke() {
             &mut cache_state,
             base_hash,
             ts,
+            copy_pool(),
         );
 
         assert_eq!(tasks.len(), NUM_ARTIFACTS);
@@ -251,6 +261,7 @@ fn test_asm_output() {
             cfg,
             &mut interner,
             &thread_pool,
+            copy_pool(),
             base_hash,
             &mut cache_state,
             ts,
@@ -267,6 +278,7 @@ fn test_asm_output() {
             &mut cache_state,
             base_hash,
             ts,
+            copy_pool(),
         );
 
         // 39 normal tasks plus a compile and a store for each of the 6
@@ -309,6 +321,7 @@ fn test_asm_output() {
             cfg,
             &mut interner,
             &thread_pool,
+            copy_pool(),
             base_hash,
             &mut cache_state,
             ts,
@@ -324,6 +337,7 @@ fn test_asm_output() {
             &mut cache_state,
             base_hash,
             ts,
+            copy_pool(),
         );
 
         // 22 regular artifacts + 6 assembly files.

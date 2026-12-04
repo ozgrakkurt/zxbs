@@ -9,8 +9,9 @@ use std::path::{Path, PathBuf};
 
 use crate::cache::CacheState;
 use crate::cache::write_wal_file as write_cache_wal_file;
-use crate::common::{check_name, make_tmp_path, run_command, try_parse_file_name};
+use crate::common::{check_name, try_parse_file_name};
 use crate::config::{Config, Subcommand};
+use crate::copy_pool::CopyPool;
 use crate::hash::{Hash, HashMap, HashSet, hash_bytes, hash_ordered, mix_hashes};
 use crate::interner::{Interner, Str};
 use crate::thread_pool::{JoinSet, ThreadPool};
@@ -231,7 +232,7 @@ fn run_scan_deps(config: &Config, path: &Path) -> Vec<u8> {
         .args(config.cxxflags)
         .arg("-c")
         .arg(path);
-    let output = match run_command(&mut cmd) {
+    let output = match cmd.output() {
         Ok(out) => out,
         Err(e) => {
             panic!(
@@ -810,6 +811,7 @@ pub fn scan(
     config: &'static Config,
     interner: &mut Interner,
     thread_pool: &ThreadPool,
+    copy_pool: &'static CopyPool,
     base_hash: Hash,
     cache_state: &mut CacheState,
     timestamp: u64,
@@ -1114,16 +1116,22 @@ pub fn scan(
                 let raw = run_scan_deps(config, Path::new(path));
 
                 let output_hash = hash_bytes(&raw);
-
-                let tmp_path = make_tmp_path(cache_path.to_str().unwrap());
-                std::fs::write(&tmp_path, &raw).unwrap();
-                std::fs::rename(&tmp_path, &cache_path).unwrap();
-
                 let output_size = u32::try_from(raw.len()).unwrap();
+                let deps = parse_p1689(&raw);
+
+                // Write the cache entry directly, without a temporary file and
+                // a rename: it runs on the CopyPool, so its writable descriptor
+                // never reaches the shared descriptor table while other scan
+                // tasks fork clang.
+                if let Err(e) = copy_pool.write(cache_path.to_str().unwrap().to_owned(), raw) {
+                    panic!(
+                        "Failed to write clang-scan-deps cache entry `{}`: {}",
+                        cache_path.display(),
+                        e,
+                    );
+                }
 
                 write_cache_wal_file(config.cache_path, scan_deps_hash, output_hash, output_size);
-
-                let deps = parse_p1689(&raw);
 
                 ScanResult {
                     target: scan_target,

@@ -7,6 +7,7 @@ use zxbs::build::{Build, Task};
 use zxbs::cache;
 use zxbs::command::Command;
 use zxbs::config::{Config, Subcommand};
+use zxbs::copy_pool::CopyPool;
 use zxbs::directory;
 use zxbs::hash::{Hash, HashMap, hash_bytes};
 use zxbs::interner::{Interner, Str};
@@ -20,6 +21,13 @@ use make_folders::{make_baselib, make_chain, make_diamond, make_iolib, make_myap
 
 mod tmp_dir;
 use tmp_dir::TempDir;
+
+// Planning only constructs the cache commands; the pool is carried so those
+// commands can run. Builds run copies, so it needs a few workers.
+fn copy_pool() -> &'static CopyPool {
+    static POOL: std::sync::OnceLock<CopyPool> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| CopyPool::new(4))
+}
 
 // The source tree used by the plan tests contains 3 entries. The tasks
 // emitted for each entry break down as:
@@ -135,7 +143,15 @@ fn run_plan_with_subcommand(subcommand: Subcommand) {
 
     let mut interner = Interner::new();
 
-    let info = scan::scan(cfg, &mut interner, &thread_pool, 0, &mut cache_state, ts);
+    let info = scan::scan(
+        cfg,
+        &mut interner,
+        &thread_pool,
+        copy_pool(),
+        0,
+        &mut cache_state,
+        ts,
+    );
 
     let _ = plan::plan(
         cfg,
@@ -145,6 +161,7 @@ fn run_plan_with_subcommand(subcommand: Subcommand) {
         &mut cache_state,
         0,
         ts,
+        copy_pool(),
     );
 }
 
@@ -174,7 +191,15 @@ fn test_empty() {
 
     let mut interner = Interner::new();
 
-    let info = scan::scan(cfg, &mut interner, &thread_pool, 0, &mut cache_state, ts);
+    let info = scan::scan(
+        cfg,
+        &mut interner,
+        &thread_pool,
+        copy_pool(),
+        0,
+        &mut cache_state,
+        ts,
+    );
 
     let tasks = plan::plan(
         cfg,
@@ -184,6 +209,7 @@ fn test_empty() {
         &mut cache_state,
         0,
         ts,
+        copy_pool(),
     );
 
     assert!(tasks.is_empty());
@@ -805,7 +831,15 @@ fn test_simple() {
 
     let mut interner = Interner::new();
 
-    let info = scan::scan(cfg, &mut interner, &thread_pool, 0, &mut cache_state, ts);
+    let info = scan::scan(
+        cfg,
+        &mut interner,
+        &thread_pool,
+        copy_pool(),
+        0,
+        &mut cache_state,
+        ts,
+    );
 
     let tasks = plan::plan(
         cfg,
@@ -815,6 +849,7 @@ fn test_simple() {
         &mut cache_state,
         0,
         ts,
+        copy_pool(),
     );
 
     assert_eq!(tasks.len(), NUM_TASKS);
@@ -840,6 +875,7 @@ fn test_simple() {
             &mut cache_state,
             0,
             ts,
+            copy_pool(),
         );
         assert_eq!(
             task_debug_strings(&tasks, &interner),
@@ -924,6 +960,7 @@ fn test_simple() {
             &mut cache_state,
             0,
             ts,
+            copy_pool(),
         );
 
         let run_tests: Vec<&Task> = tasks
@@ -960,6 +997,7 @@ fn test_simple() {
             &mut cache_state,
             0,
             ts,
+            copy_pool(),
         );
 
         let run_bins: Vec<&Task> = tasks
@@ -1003,6 +1041,7 @@ fn test_simple() {
             &mut cache_state,
             0,
             ts,
+            copy_pool(),
         );
 
         // Same as TestAll but without the run+store task pair of each of the
@@ -1028,7 +1067,15 @@ fn test_fuzz_directories_are_persisted_across_setups() {
     let ts = timestamp();
     let mut cache_state = cache::load(cfg.cache_path, &thread_pool, ts);
     let mut interner = Interner::new();
-    let info = scan::scan(cfg, &mut interner, &thread_pool, 0, &mut cache_state, ts);
+    let info = scan::scan(
+        cfg,
+        &mut interner,
+        &thread_pool,
+        copy_pool(),
+        0,
+        &mut cache_state,
+        ts,
+    );
 
     directory::setup_build_directories(cfg, &info, &interner, &thread_pool);
 
@@ -1061,7 +1108,15 @@ fn test_asm() {
 
     let mut interner = Interner::new();
 
-    let info = scan::scan(cfg, &mut interner, &thread_pool, 0, &mut cache_state, ts);
+    let info = scan::scan(
+        cfg,
+        &mut interner,
+        &thread_pool,
+        copy_pool(),
+        0,
+        &mut cache_state,
+        ts,
+    );
 
     let tasks = plan::plan(
         cfg,
@@ -1071,6 +1126,7 @@ fn test_asm() {
         &mut cache_state,
         0,
         ts,
+        copy_pool(),
     );
 
     // 45 tasks for the base tree plus a compile and a store for each of its
@@ -1146,6 +1202,7 @@ fn test_asm() {
         &mut warm_state,
         0,
         ts,
+        copy_pool(),
     );
     assert_eq!(warm_tasks.len(), 25 + 6);
 
@@ -1194,7 +1251,15 @@ fn check_tree(
 
     let mut interner = Interner::new();
 
-    let info = scan::scan(cfg, &mut interner, thread_pool, 0, &mut cache_state, ts);
+    let info = scan::scan(
+        cfg,
+        &mut interner,
+        thread_pool,
+        copy_pool(),
+        0,
+        &mut cache_state,
+        ts,
+    );
 
     let tasks = plan::plan(
         cfg,
@@ -1204,6 +1269,7 @@ fn check_tree(
         &mut cache_state,
         0,
         ts,
+        copy_pool(),
     );
 
     assert_eq!(info.name.len(), expected_entries.len());
@@ -1360,7 +1426,15 @@ fn test_cache_state() {
 
     let mut interner = Interner::new();
 
-    let info = scan::scan(cfg, &mut interner, &thread_pool, 0, &mut cache_state, ts);
+    let info = scan::scan(
+        cfg,
+        &mut interner,
+        &thread_pool,
+        copy_pool(),
+        0,
+        &mut cache_state,
+        ts,
+    );
 
     let build_path = cfg.build_path.to_str().unwrap();
     let cache_files_path = cfg.cache_path.to_str().unwrap();
@@ -1375,6 +1449,7 @@ fn test_cache_state() {
         &mut cache_state,
         0,
         ts,
+        copy_pool(),
     );
     assert_eq!(cold_tasks.len(), NUM_TASKS);
 
@@ -1418,6 +1493,7 @@ fn test_cache_state() {
             &mut warm_state,
             0,
             ts,
+            copy_pool(),
         );
 
         assert_eq!(warm_tasks.len(), NUM_STORED_ARTIFACTS);
@@ -1498,6 +1574,7 @@ fn test_cache_state() {
             &mut partial_state,
             0,
             ts,
+            copy_pool(),
         );
 
         // base:base module part: 3 tasks (compile + 2 stores) become 2 cache
@@ -1596,7 +1673,15 @@ fn test_partial_cache_pcm_dependencies() {
     let cold_artifacts: Vec<(Hash, &'static str)> = {
         let ts = timestamp();
         let mut cache_state = cache::load(cfg.cache_path, &thread_pool, ts);
-        let info = scan::scan(cfg, &mut interner, &thread_pool, 0, &mut cache_state, ts);
+        let info = scan::scan(
+            cfg,
+            &mut interner,
+            &thread_pool,
+            copy_pool(),
+            0,
+            &mut cache_state,
+            ts,
+        );
         directory::setup_build_directories(cfg, &info, &interner, &thread_pool);
         let tasks = plan::plan(
             cfg,
@@ -1606,6 +1691,7 @@ fn test_partial_cache_pcm_dependencies() {
             &mut cache_state,
             0,
             ts,
+            copy_pool(),
         );
         let artifacts = tasks
             .iter()
@@ -1660,7 +1746,15 @@ fn test_partial_cache_pcm_dependencies() {
     // and myapp's bin object is a miss that imports base and io.
     let ts = timestamp();
     let mut cache_state = cache::load(cfg.cache_path, &thread_pool, ts);
-    let info = scan::scan(cfg, &mut interner, &thread_pool, 0, &mut cache_state, ts);
+    let info = scan::scan(
+        cfg,
+        &mut interner,
+        &thread_pool,
+        copy_pool(),
+        0,
+        &mut cache_state,
+        ts,
+    );
     directory::setup_build_directories(cfg, &info, &interner, &thread_pool);
     let tasks = plan::plan(
         cfg,
@@ -1670,6 +1764,7 @@ fn test_partial_cache_pcm_dependencies() {
         &mut cache_state,
         0,
         ts,
+        copy_pool(),
     );
 
     // This is the regression assertion. Before the fix, the cached base.pcm
@@ -1731,7 +1826,15 @@ fn test_partial_cache_object_dependencies() {
     let cold_artifacts: Vec<(Hash, &'static str)> = {
         let ts = timestamp();
         let mut cache_state = cache::load(cfg.cache_path, &thread_pool, ts);
-        let info = scan::scan(cfg, &mut interner, &thread_pool, 0, &mut cache_state, ts);
+        let info = scan::scan(
+            cfg,
+            &mut interner,
+            &thread_pool,
+            copy_pool(),
+            0,
+            &mut cache_state,
+            ts,
+        );
         directory::setup_build_directories(cfg, &info, &interner, &thread_pool);
         let tasks = plan::plan(
             cfg,
@@ -1741,6 +1844,7 @@ fn test_partial_cache_object_dependencies() {
             &mut cache_state,
             0,
             ts,
+            copy_pool(),
         );
         let artifacts = tasks
             .iter()
@@ -1786,7 +1890,15 @@ fn test_partial_cache_object_dependencies() {
     // recompiled and imports both base and io.
     let ts = timestamp();
     let mut cache_state = cache::load(cfg.cache_path, &thread_pool, ts);
-    let info = scan::scan(cfg, &mut interner, &thread_pool, 0, &mut cache_state, ts);
+    let info = scan::scan(
+        cfg,
+        &mut interner,
+        &thread_pool,
+        copy_pool(),
+        0,
+        &mut cache_state,
+        ts,
+    );
     directory::setup_build_directories(cfg, &info, &interner, &thread_pool);
     let tasks = plan::plan(
         cfg,
@@ -1796,6 +1908,7 @@ fn test_partial_cache_object_dependencies() {
         &mut cache_state,
         0,
         ts,
+        copy_pool(),
     );
 
     let producers: HashMap<&str, &Task> = {
@@ -1876,7 +1989,15 @@ fn test_deep_hash_invalidation() {
     let mut interner = Interner::new();
 
     let mut cache_state = cache::load(cfg.cache_path, &thread_pool, ts);
-    let info = scan::scan(cfg, &mut interner, &thread_pool, 0, &mut cache_state, ts);
+    let info = scan::scan(
+        cfg,
+        &mut interner,
+        &thread_pool,
+        copy_pool(),
+        0,
+        &mut cache_state,
+        ts,
+    );
     let before = plan::construct_deep_hashes(cfg, &mut interner, &info, 0);
 
     // Change a source file that only ends up in `core`'s library archive. The
@@ -1890,7 +2011,15 @@ fn test_deep_hash_invalidation() {
     .unwrap();
 
     let mut cache_state = cache::load(cfg.cache_path, &thread_pool, ts);
-    let info = scan::scan(cfg, &mut interner, &thread_pool, 0, &mut cache_state, ts);
+    let info = scan::scan(
+        cfg,
+        &mut interner,
+        &thread_pool,
+        copy_pool(),
+        0,
+        &mut cache_state,
+        ts,
+    );
     let after = plan::construct_deep_hashes(cfg, &mut interner, &info, 0);
 
     let core = find_entry(&info, &mut interner, "core");
@@ -1931,7 +2060,15 @@ fn test_deep_hash_invalidation() {
     .unwrap();
 
     let mut cache_state = cache::load(cfg.cache_path, &thread_pool, ts);
-    let info = scan::scan(cfg, &mut interner, &thread_pool, 0, &mut cache_state, ts);
+    let info = scan::scan(
+        cfg,
+        &mut interner,
+        &thread_pool,
+        copy_pool(),
+        0,
+        &mut cache_state,
+        ts,
+    );
     let after = plan::construct_deep_hashes(cfg, &mut interner, &info, 0);
 
     let core = find_entry(&info, &mut interner, "core");
@@ -2011,7 +2148,15 @@ fn test_builds_test_named_stamp() {
     // under `@stamp@`, not under the executable path.
     {
         let mut cache_state = cache::load(cfg.cache_path, &thread_pool, ts);
-        let info = scan::scan(cfg, &mut interner, &thread_pool, 0, &mut cache_state, ts);
+        let info = scan::scan(
+            cfg,
+            &mut interner,
+            &thread_pool,
+            copy_pool(),
+            0,
+            &mut cache_state,
+            ts,
+        );
         directory::setup_build_directories(cfg, &info, &interner, &thread_pool);
         let tasks = plan::plan(
             cfg,
@@ -2021,6 +2166,7 @@ fn test_builds_test_named_stamp() {
             &mut cache_state,
             0,
             ts,
+            copy_pool(),
         );
 
         let run_test = tasks
@@ -2049,7 +2195,15 @@ fn test_builds_test_named_stamp() {
     // the test is not run again.
     {
         let mut cache_state = cache::load(cfg.cache_path, &thread_pool, ts);
-        let info = scan::scan(cfg, &mut interner, &thread_pool, 0, &mut cache_state, ts);
+        let info = scan::scan(
+            cfg,
+            &mut interner,
+            &thread_pool,
+            copy_pool(),
+            0,
+            &mut cache_state,
+            ts,
+        );
         directory::setup_build_directories(cfg, &info, &interner, &thread_pool);
         let tasks = plan::plan(
             cfg,
@@ -2059,6 +2213,7 @@ fn test_builds_test_named_stamp() {
             &mut cache_state,
             0,
             ts,
+            copy_pool(),
         );
 
         assert!(

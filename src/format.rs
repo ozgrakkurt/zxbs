@@ -1,16 +1,16 @@
 use std::io::ErrorKind as IoErrorKind;
 use std::path::Path;
 
-use crate::common::{check_name, run_command, try_parse_file_name};
+use crate::common::{check_name, try_parse_file_name};
 use crate::thread_pool::{JoinSet, ThreadPool};
 
 fn format_file(clang_format: &str, path: &str) {
-    let output = match run_command(
-        std::process::Command::new(clang_format)
-            .arg("-i")
-            .arg("--style={BasedOnStyle: LLVM, IndentWidth: 4}")
-            .arg(path),
-    ) {
+    let output = match std::process::Command::new(clang_format)
+        .arg("-i")
+        .arg("--style={BasedOnStyle: LLVM, IndentWidth: 4}")
+        .arg(path)
+        .output()
+    {
         Ok(out) => out,
         Err(e) => {
             panic!("Failed to run format on `{}`.\nError = {:?}\n", path, e,);

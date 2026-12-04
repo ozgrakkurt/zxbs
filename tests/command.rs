@@ -6,6 +6,7 @@ use zxbs::command::{
     ArchiveLib, CacheLoad, CacheStore, Command, CommandKind, CompileAsmToObject, CompileModule,
     CompileToAssembly, CompileToObject, LinkBinary, RunBinary, RunTest, TestCmd,
 };
+use zxbs::copy_pool::CopyPool;
 use zxbs::hash::{Hash, hash_bytes};
 
 mod tmp_dir;
@@ -15,6 +16,13 @@ use tmp_dir::TempDir;
 // they put in them. The leaks are per-test and tiny.
 fn static_str(path: &std::path::Path) -> &'static str {
     Box::leak(path.to_str().unwrap().to_owned().into_boxed_str())
+}
+
+// Cache commands copy through a CopyPool. One pool per test process is enough;
+// the panic-abort test harness runs every test in its own process.
+fn copy_pool() -> &'static CopyPool {
+    static POOL: std::sync::OnceLock<CopyPool> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| CopyPool::new(4))
 }
 
 // One command of every kind with recognizable fields.
@@ -113,6 +121,7 @@ fn make_commands() -> Vec<(Command, CommandKind, &'static str)> {
                 output_path: "out",
                 deep_hash: deep,
                 expected_hash: 0,
+                copy_pool: copy_pool(),
             }),
             CommandKind::CacheLoad,
             "CACHE_LOAD 1234",
@@ -122,6 +131,7 @@ fn make_commands() -> Vec<(Command, CommandKind, &'static str)> {
                 cache_files_path: "cache",
                 file_path: "out",
                 deep_hash: deep,
+                copy_pool: copy_pool(),
             }),
             CommandKind::CacheStore,
             "CACHE_STORE 1234",
@@ -209,6 +219,7 @@ fn test_cache_store_and_load_roundtrip() {
         cache_files_path: static_str(&cache_dir),
         file_path: static_str(&source),
         deep_hash: deep,
+        copy_pool: copy_pool(),
     }
     .run();
 
@@ -224,6 +235,7 @@ fn test_cache_store_and_load_roundtrip() {
         output_path: static_str(&source),
         deep_hash: deep,
         expected_hash: hash_bytes(content),
+        copy_pool: copy_pool(),
     }
     .run();
 
@@ -250,6 +262,7 @@ fn test_cache_load_rejects_a_corrupted_cache() {
         output_path: static_str(&folder.join("out")),
         deep_hash: deep,
         expected_hash: hash_bytes(b"original contents"),
+        copy_pool: copy_pool(),
     }
     .run();
 }

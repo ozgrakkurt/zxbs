@@ -11,6 +11,7 @@ use crate::command::{
     CompileToAssembly, CompileToObject, LinkBinary, RunBinary, RunTest,
 };
 use crate::config::{Config, Subcommand};
+use crate::copy_pool::CopyPool;
 use crate::hash::{Hash, HashSet, UnorderedHashCombiner, hash_bytes, mix_hashes};
 use crate::interner::{Interner, Str};
 use crate::scan::BuildInfo;
@@ -65,6 +66,7 @@ pub fn should_run_binary(
 // and is cached like any other artifact.
 fn plan_asm_build(
     config: &Config,
+    copy_pool: &'static CopyPool,
     interner: &mut Interner,
     cache_state: &mut CacheState,
     tasks: &mut Vec<Task>,
@@ -97,6 +99,7 @@ fn plan_asm_build(
                 output_path: asm_path_str,
                 deep_hash: asm_hash,
                 expected_hash: asm_output_hash,
+                copy_pool,
             })),
             entry_index,
         });
@@ -124,6 +127,7 @@ fn plan_asm_build(
                 cache_files_path,
                 file_path: asm_path_str,
                 deep_hash: asm_hash,
+                copy_pool,
             })),
             entry_index,
         });
@@ -132,6 +136,7 @@ fn plan_asm_build(
 
 struct Params<'a> {
     config: &'a Config,
+    copy_pool: &'static CopyPool,
     subcommand: &'a Subcommand,
     interner: &'a mut Interner,
     info: &'a BuildInfo,
@@ -149,6 +154,7 @@ impl<'a> Params<'a> {
     pub fn reborrow<'b>(&'b mut self) -> Params<'b> {
         Params {
             config: self.config,
+            copy_pool: self.copy_pool,
             subcommand: self.subcommand,
             interner: &mut *self.interner, // reborrow
             info: self.info,
@@ -164,6 +170,7 @@ impl<'a> Params<'a> {
 fn plan_module_build(
     Params {
         config,
+        copy_pool,
         subcommand: _,
         interner,
         info,
@@ -255,6 +262,7 @@ fn plan_module_build(
                     output_path: interner.get(pcm_path),
                     deep_hash: pcm_hash,
                     expected_hash: pcm_output_hash,
+                    copy_pool,
                 })),
                 entry_index,
             });
@@ -268,6 +276,7 @@ fn plan_module_build(
                     output_path: interner.get(obj_path),
                     deep_hash: obj_hash,
                     expected_hash: obj_output_hash,
+                    copy_pool,
                 })),
                 entry_index,
             });
@@ -296,6 +305,7 @@ fn plan_module_build(
                     cache_files_path,
                     file_path: interner.get(pcm_path),
                     deep_hash: pcm_hash,
+                    copy_pool,
                 })),
                 entry_index,
             });
@@ -309,6 +319,7 @@ fn plan_module_build(
                     cache_files_path,
                     file_path: interner.get(obj_path),
                     deep_hash: obj_hash,
+                    copy_pool,
                 })),
                 entry_index,
             });
@@ -319,6 +330,7 @@ fn plan_module_build(
 fn plan_lib_build(
     Params {
         config,
+        copy_pool,
         subcommand: _,
         interner,
         info,
@@ -395,6 +407,7 @@ fn plan_lib_build(
                     output_path: obj_path,
                     deep_hash: obj_hash,
                     expected_hash: obj_output_hash,
+                    copy_pool,
                 })),
                 entry_index,
             });
@@ -422,6 +435,7 @@ fn plan_lib_build(
                     cache_files_path,
                     file_path: obj_path,
                     deep_hash: obj_hash,
+                    copy_pool,
                 })),
                 entry_index,
             });
@@ -429,6 +443,7 @@ fn plan_lib_build(
 
         plan_asm_build(
             config,
+            copy_pool,
             interner,
             cache_state,
             tasks,
@@ -476,6 +491,7 @@ fn plan_lib_build(
                     output_path: obj_path,
                     deep_hash: obj_hash,
                     expected_hash: obj_output_hash,
+                    copy_pool,
                 })),
                 entry_index,
             });
@@ -503,6 +519,7 @@ fn plan_lib_build(
                     cache_files_path,
                     file_path: obj_path,
                     deep_hash: obj_hash,
+                    copy_pool,
                 })),
                 entry_index,
             });
@@ -531,6 +548,7 @@ fn plan_lib_build(
                 output_path: lib_output_path,
                 deep_hash: lib_archive_hash,
                 expected_hash: lib_archive_output_hash,
+                copy_pool,
             })),
             entry_index,
         });
@@ -557,6 +575,7 @@ fn plan_lib_build(
                 cache_files_path,
                 file_path: lib_output_path,
                 deep_hash: lib_archive_hash,
+                copy_pool,
             })),
             entry_index,
         });
@@ -566,6 +585,7 @@ fn plan_lib_build(
 fn plan_bin_build(
     Params {
         config,
+        copy_pool,
         subcommand,
         interner,
         info,
@@ -636,6 +656,7 @@ fn plan_bin_build(
                     output_path: obj_path,
                     deep_hash: obj_hash,
                     expected_hash: obj_output_hash,
+                    copy_pool,
                 })),
                 entry_index,
             });
@@ -663,6 +684,7 @@ fn plan_bin_build(
                     cache_files_path,
                     file_path: obj_path,
                     deep_hash: obj_hash,
+                    copy_pool,
                 })),
                 entry_index,
             });
@@ -670,6 +692,7 @@ fn plan_bin_build(
 
         plan_asm_build(
             config,
+            copy_pool,
             interner,
             cache_state,
             tasks,
@@ -697,6 +720,7 @@ fn plan_bin_build(
                     output_path: exe_path,
                     deep_hash: exe_hash,
                     expected_hash: exe_output_hash,
+                    copy_pool,
                 })),
                 entry_index,
             });
@@ -725,6 +749,7 @@ fn plan_bin_build(
                     cache_files_path,
                     file_path: exe_path,
                     deep_hash: exe_hash,
+                    copy_pool,
                 })),
                 entry_index,
             });
@@ -752,6 +777,7 @@ fn plan_bin_build(
 fn plan_test_build(
     Params {
         config,
+        copy_pool,
         subcommand,
         interner,
         info,
@@ -838,6 +864,7 @@ fn plan_test_build(
                     output_path: obj_path,
                     deep_hash: obj_hash,
                     expected_hash: obj_output_hash,
+                    copy_pool,
                 })),
                 entry_index,
             });
@@ -865,6 +892,7 @@ fn plan_test_build(
                     cache_files_path,
                     file_path: obj_path,
                     deep_hash: obj_hash,
+                    copy_pool,
                 })),
                 entry_index,
             });
@@ -872,6 +900,7 @@ fn plan_test_build(
 
         plan_asm_build(
             config,
+            copy_pool,
             interner,
             cache_state,
             tasks,
@@ -899,6 +928,7 @@ fn plan_test_build(
                     output_path: exe_path,
                     deep_hash: exe_hash,
                     expected_hash: exe_output_hash,
+                    copy_pool,
                 })),
                 entry_index,
             });
@@ -927,6 +957,7 @@ fn plan_test_build(
                     cache_files_path,
                     file_path: exe_path,
                     deep_hash: exe_hash,
+                    copy_pool,
                 })),
                 entry_index,
             });
@@ -946,6 +977,7 @@ fn plan_test_build(
                         output_path: stamp_path,
                         deep_hash: stamp_hash,
                         expected_hash: stamp_output_hash,
+                        copy_pool,
                     })),
                     entry_index,
                 });
@@ -973,6 +1005,7 @@ fn plan_test_build(
                         cache_files_path,
                         file_path: stamp_path,
                         deep_hash: stamp_hash,
+                        copy_pool,
                     })),
                     entry_index,
                 });
@@ -1519,6 +1552,7 @@ pub fn plan(
     cache_state: &mut CacheState,
     base_hash: Hash,
     timestamp: u64,
+    copy_pool: &'static CopyPool,
 ) -> Vec<Task> {
     assert_eq!(info.name.len(), info.mod_dep_matrix.len());
     assert_eq!(info.name.len(), info.module.len());
@@ -1547,6 +1581,7 @@ pub fn plan(
 
         let mut params = Params {
             config,
+            copy_pool,
             subcommand,
             interner,
             info,

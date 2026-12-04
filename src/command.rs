@@ -10,7 +10,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use crate::cache::write_wal_file as write_cache_wal_file;
-use crate::common::{make_tmp_path, run_command};
+use crate::common::make_tmp_path;
+use crate::copy_pool::{CopyPool, CopyTask};
 use crate::hash::{Hash, hash_bytes};
 use crate::interner::Str;
 
@@ -53,15 +54,15 @@ impl CompileModule {
         let tmp_object_output = make_tmp_path(self.object_output);
         let tmp_pcm_output = make_tmp_path(self.pcm_output);
 
-        let output = match run_command(
-            std::process::Command::new(self.cxx)
-                .args(self.cxxflags)
-                .arg(self.input)
-                .arg(format!("-fmodule-output={}", tmp_pcm_output))
-                .arg("-c")
-                .arg("-o")
-                .arg(&tmp_object_output),
-        ) {
+        let output = match std::process::Command::new(self.cxx)
+            .args(self.cxxflags)
+            .arg(self.input)
+            .arg(format!("-fmodule-output={}", tmp_pcm_output))
+            .arg("-c")
+            .arg("-o")
+            .arg(&tmp_object_output)
+            .output()
+        {
             Ok(out) => out,
             Err(e) => {
                 panic!(
@@ -118,14 +119,14 @@ impl CompileToObject {
     pub fn run(&self) {
         let tmp_output = make_tmp_path(self.output);
 
-        let output = match run_command(
-            std::process::Command::new(self.cxx)
-                .args(self.cxxflags)
-                .arg(self.input)
-                .arg("-c")
-                .arg("-o")
-                .arg(&tmp_output),
-        ) {
+        let output = match std::process::Command::new(self.cxx)
+            .args(self.cxxflags)
+            .arg(self.input)
+            .arg("-c")
+            .arg("-o")
+            .arg(&tmp_output)
+            .output()
+        {
             Ok(out) => out,
             Err(e) => {
                 panic!(
@@ -185,14 +186,14 @@ impl CompileAsmToObject {
     pub fn run(&self) {
         let tmp_output = make_tmp_path(self.output);
 
-        let output = match run_command(
-            std::process::Command::new(self.cxx)
-                .args(self.asmflags)
-                .arg(self.input)
-                .arg("-c")
-                .arg("-o")
-                .arg(&tmp_output),
-        ) {
+        let output = match std::process::Command::new(self.cxx)
+            .args(self.asmflags)
+            .arg(self.input)
+            .arg("-c")
+            .arg("-o")
+            .arg(&tmp_output)
+            .output()
+        {
             Ok(out) => out,
             Err(e) => {
                 panic!(
@@ -262,7 +263,7 @@ impl CompileToAssembly {
             .arg("-o")
             .arg(&tmp_output);
 
-        let output = match run_command(&mut command) {
+        let output = match command.output() {
             Ok(out) => out,
             Err(e) => {
                 panic!(
@@ -320,12 +321,12 @@ impl ArchiveLib {
     pub fn run(&self) {
         let tmp_output = make_tmp_path(self.output);
 
-        let output = match run_command(
-            std::process::Command::new(self.ar)
-                .arg("crs")
-                .arg(&tmp_output)
-                .args(self.inputs.as_slice()),
-        ) {
+        let output = match std::process::Command::new(self.ar)
+            .arg("crs")
+            .arg(&tmp_output)
+            .args(self.inputs.as_slice())
+            .output()
+        {
             Ok(out) => out,
             Err(e) => {
                 panic!(
@@ -385,14 +386,14 @@ impl LinkBinary {
 
     pub fn run(&self) {
         let tmp_output = make_tmp_path(self.output);
-        let output = match run_command(
-            std::process::Command::new(self.linker)
-                .args(self.ldflags)
-                .arg("-o")
-                .arg(&tmp_output)
-                .arg(self.object)
-                .args(self.deps),
-        ) {
+        let output = match std::process::Command::new(self.linker)
+            .args(self.ldflags)
+            .arg("-o")
+            .arg(&tmp_output)
+            .arg(self.object)
+            .args(self.deps)
+            .output()
+        {
             Ok(out) => out,
             Err(e) => {
                 panic!(
@@ -442,9 +443,10 @@ impl RunTest {
     }
 
     pub fn run(&self) {
-        let output = match run_command(
-            std::process::Command::new(self.path).env("ZX_FUZZ_PATH", self.fuzz_path),
-        ) {
+        let output = match std::process::Command::new(self.path)
+            .env("ZX_FUZZ_PATH", self.fuzz_path)
+            .output()
+        {
             Ok(out) => out,
             Err(e) => {
                 panic!(
@@ -471,9 +473,7 @@ impl RunTest {
             eprintln!("STDOUT of {}:\n{}", self.print(), stdout.as_str());
         }
 
-        let tmp_output = make_tmp_path(self.stamp_path);
-        std::fs::write(&tmp_output, self.stamp_hash.to_le_bytes()).unwrap();
-        std::fs::rename(&tmp_output, self.stamp_path).unwrap()
+        std::fs::write(self.stamp_path, self.stamp_hash.to_le_bytes()).unwrap()
     }
 }
 
@@ -498,13 +498,13 @@ impl RunBinary {
     }
 
     pub fn run(&self) {
-        let output = match run_command(
-            std::process::Command::new(self.path)
-                .stderr(std::process::Stdio::inherit())
-                .stdout(std::process::Stdio::inherit())
-                .stdin(std::process::Stdio::inherit())
-                .args(self.args),
-        ) {
+        let output = match std::process::Command::new(self.path)
+            .stderr(std::process::Stdio::inherit())
+            .stdout(std::process::Stdio::inherit())
+            .stdin(std::process::Stdio::inherit())
+            .args(self.args)
+            .output()
+        {
             Ok(out) => out,
             Err(e) => {
                 panic!(
@@ -554,50 +554,6 @@ impl TestCmd {
     }
 }
 
-// Copy a file using a `cp` child process instead of `std::fs::copy`.
-//
-// Cache loads are often used for test binaries that are executed right after
-// being loaded. If we copied the file ourselves, the zxbs process would hold
-// a writable fd for the destination while the copy runs. Another thread can
-// fork a child for an unrelated command during that window, and the child
-// inherits the writable fd (O_CLOEXEC only closes it at exec, not at fork).
-// After the temporary file is renamed onto the executable, that inherited fd
-// refers to the executable's inode, so executing it fails with ETXTBSY ("Text
-// file busy") until the forked child execs and closes the fd.
-//
-// Doing the copy in a separate process keeps the writable fd out of zxbs, so
-// none of zxbs's children can inherit it. `--preserve=mode` is needed because
-// the destination may be an executable and must keep its executable bits.
-fn copy_file_with_cp(source: &str, destination: &str) {
-    let output = match run_command(
-        std::process::Command::new("cp")
-            .arg("--preserve=mode")
-            .arg(source)
-            .arg(destination),
-    ) {
-        Ok(out) => out,
-        Err(e) => {
-            panic!(
-                "Failed to run command. Command:\n\tcp --preserve=mode {} {}\nError = {:?}\n",
-                source, destination, e,
-            );
-        }
-    };
-
-    if !output.status.success() {
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        panic!(
-            "Copying a cached file failed. Command:\n\tcp --preserve=mode {} {}\nStatus: {}\nStdErr:\n{}\n",
-            source, destination, output.status, stderr,
-        );
-    }
-
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    if !stdout.trim().is_empty() {
-        eprintln!("STDOUT of cp: {}", stdout);
-    }
-}
-
 // Load a file to output from cache.
 // Checks the file in the cache has the expected hash.
 pub struct CacheLoad {
@@ -605,6 +561,7 @@ pub struct CacheLoad {
     pub output_path: &'static str,
     pub deep_hash: Hash,
     pub expected_hash: Hash,
+    pub copy_pool: &'static CopyPool,
 }
 
 impl CacheLoad {
@@ -623,11 +580,24 @@ impl CacheLoad {
         let hash = hash_bytes(&data);
         assert!(hash == self.expected_hash);
 
-        // it is crucial to use copy so the file keeps same permissions.
-        // we need it to be executable if it is an executable file.
-        let tmp_path = make_tmp_path(self.output_path);
-        copy_file_with_cp(&cache_path, &tmp_path);
-        std::fs::rename(&tmp_path, self.output_path).unwrap();
+        // It is crucial to copy (not rewrite) the file so it keeps the same
+        // permissions; the output may be an executable.
+        //
+        // The copy writes the output directly, without a temporary file and a
+        // rename: it runs on the CopyPool, so the writable descriptor for the
+        // output never reaches the process-wide descriptor table. Cache loads
+        // are often used for test binaries that are executed right after being
+        // loaded, and a descriptor visible to another thread's forked child
+        // would keep the executable busy (ETXTBSY). See copy_pool.rs.
+        if let Err(e) = self.copy_pool.copy(CopyTask {
+            source: cache_path,
+            destination: self.output_path.to_owned(),
+        }) {
+            panic!(
+                "Failed to copy cached file to `{}`: {}",
+                self.output_path, e,
+            );
+        }
     }
 }
 
@@ -636,6 +606,7 @@ pub struct CacheStore {
     pub cache_files_path: &'static str,
     pub file_path: &'static str,
     pub deep_hash: Hash,
+    pub copy_pool: &'static CopyPool,
 }
 
 impl CacheStore {
@@ -654,11 +625,19 @@ impl CacheStore {
 
         let cache_path = format!("{}/{:x}", self.cache_files_path, self.deep_hash);
 
-        // it is crucial to use copy so the file keeps same permissions.
-        // we need it to be executable if it is an executable file.
-        let tmp_path = make_tmp_path(&cache_path);
-        std::fs::copy(self.file_path, &tmp_path).unwrap();
-        std::fs::rename(&tmp_path, &cache_path).unwrap();
+        // It is crucial to copy (not rewrite) the file so it keeps the same
+        // permissions; it may be an executable.
+        //
+        // Write the cache file directly, without a temporary file and a
+        // rename: the copy runs on the CopyPool, so its writable descriptor
+        // never reaches the process-wide descriptor table and cannot leak into
+        // a forked child. See copy_pool.rs.
+        if let Err(e) = self.copy_pool.copy(CopyTask {
+            source: self.file_path.to_owned(),
+            destination: cache_path.clone(),
+        }) {
+            panic!("Failed to store `{}` in the cache: {}", self.file_path, e);
+        }
 
         let output_size: u32 = u32::try_from(data.len()).unwrap();
 

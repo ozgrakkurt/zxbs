@@ -11,7 +11,7 @@ This file is for coding agents working in the `zxbs` repository. Read `README.md
 - Use a fixed source layout: entries containing `mod/`, `lib/`, `asm/`, `bin/`, `test/`, and an optional `deps` file.
 - Use `.cppm` for module interface files and `.cc` for regular source files.
 
-The build system itself is a normal Cargo project: Rust edition 2024, nightly pinned by `rust-toolchain.toml`, `panic = "abort"` in every profile (tests included, via `-Z panic-abort-tests` in `.cargo/config.toml`), very few dependencies, and no async runtime. The runtime dependencies are `nojson`, `xxhash-rust`, `crossbeam-channel`, `rand`, and `libc` (used to arm `PR_SET_PDEATHSIG` when spawning child processes). Concurrency is implemented with `thread_pool::ThreadPool` and `JoinSet`.
+The build system itself is a normal Cargo project: Rust edition 2024, nightly pinned by `rust-toolchain.toml`, `panic = "abort"` in every profile (tests included, via `-Z panic-abort-tests` in `.cargo/config.toml`), very few dependencies, and no async runtime. The runtime dependencies are `nojson`, `xxhash-rust`, `crossbeam-channel`, `rand`, and `libc` (used to detach `copy_pool::CopyPool` worker threads' file descriptor tables with `close_range(CLOSE_RANGE_UNSHARE)`). Concurrency is implemented with `thread_pool::ThreadPool`, `JoinSet`, and `copy_pool::CopyPool`.
 
 ## Ground rules
 
@@ -32,18 +32,19 @@ The build system itself is a normal Cargo project: Rust edition 2024, nightly pi
 1. `Config::parse_cli()` produces `Config` and `Subcommand`. CLI flags must come before the subcommand.
 2. Create a `ThreadPool` with 128 threads. The pool is intentionally larger than the CPU count because some work is IO-heavy.
 3. `fmt` short-circuits before taking the build lock; it does not touch build output.
-4. Acquire the build-directory file lock for every other subcommand, including `clean`.
-5. `clean` removes `<build-dir>/out`, `<build-dir>/cache`, and `<build-dir>/fuzz`, then returns. The lock file itself remains, and the process still holds it.
-6. Leak `Config`, `Interner`, and `Tracer` to `'static`. This is intentional for a short-lived process.
-7. `cache::load()` reads the cache state file and replays/validates WAL files.
-8. `base_hash::calculate_base_hash()` hashes build flags, source path, tool versions, and the `zxbs` executable.
-9. `scan::scan()` hashes source files, validates the source tree, runs `clang-scan-deps` (cached), and produces `BuildInfo`.
-10. `BuildInfo::check_subcommand()` verifies that the requested entry/target exists.
-11. `directory::setup_build_directories()` deletes and recreates `<build-dir>/out` and creates the persistent fuzz directories; the cache persists.
-12. `plan::plan()` computes deep hashes and emits `Vec<Task>`.
-13. `build::Build::build()` executes the task dependency graph with concurrency equal to the CPU count.
-14. `cache::finish()` prunes the existing cache before merging new entries (so new work is never evicted), writes the state file, and deletes unreferenced cache files, stale `.tmp` files in the cache, and WAL files.
-15. With `--time-trace`, write `<build-dir>/out/time_trace.json` after `cache::finish()`.
+4. Create and leak a `CopyPool` with one worker per CPU core for cache copies and in-memory cache writes. Its workers detach their file descriptor tables with `close_range(CLOSE_RANGE_UNSHARE)`; the pool is created before the build lock so those private tables only contain the standard streams.
+5. Acquire the build-directory file lock for every other subcommand, including `clean`.
+6. `clean` removes `<build-dir>/out`, `<build-dir>/cache`, and `<build-dir>/fuzz`, then returns. The lock file itself remains, and the process still holds it.
+7. Leak `Config`, `Interner`, and `Tracer` to `'static`. This is intentional for a short-lived process.
+8. `cache::load()` reads the cache state file and replays/validates WAL files.
+9. `base_hash::calculate_base_hash()` hashes build flags, source path, tool versions, and the `zxbs` executable.
+10. `scan::scan()` hashes source files, validates the source tree, runs `clang-scan-deps` (cached), and produces `BuildInfo`.
+11. `BuildInfo::check_subcommand()` verifies that the requested entry/target exists.
+12. `directory::setup_build_directories()` deletes and recreates `<build-dir>/out` and creates the persistent fuzz directories; the cache persists.
+13. `plan::plan()` computes deep hashes and emits `Vec<Task>`.
+14. `build::Build::build()` executes the task dependency graph with concurrency equal to the CPU count.
+15. `cache::finish()` prunes the existing cache before merging new entries (so new work is never evicted), writes the state file, and deletes unreferenced cache files, stale `.tmp` files in the cache, and WAL files.
+16. With `--time-trace`, write `<build-dir>/out/time_trace.json` after `cache::finish()`.
 
 ## Module map
 
@@ -64,7 +65,8 @@ The build system itself is a normal Cargo project: Rust edition 2024, nightly pi
 | `src/lock.rs` | Exclusive build-directory lock. |
 | `src/format.rs` | Source scan and `clang-format` runner for `zxbs fmt`. |
 | `src/tracer.rs` | `chrome://tracing`-compatible JSON generation. |
-| `src/common.rs` | `run_command` subprocess spawning with a parent-death signal, name/filename validation, and unique temporary path generation. |
+| `src/common.rs` | Name/filename validation and unique temporary path generation. |
+| `src/copy_pool.rs` | Cache file copy/write pool. Workers detach their file descriptor tables so a cache file's writable descriptor cannot be inherited by a forked command. |
 | `src/timestamp.rs` | Unix timestamp in microseconds. |
 
 ## Non-negotiable invariants
@@ -85,13 +87,13 @@ The build system itself is a normal Cargo project: Rust edition 2024, nightly pi
 - The build asserts that every output is produced exactly once and that all tasks finish. Preserve those invariants when adding tasks.
 - Cache file names are deep hashes. `CacheStore` writes the cache file and a WAL file; `CacheLoad` verifies the expected output hash.
 - `cache.rs` documents the cached-file, state-file, and WAL formats. The state file and WAL entries carry checksums: a malformed state file is a hard error, malformed WAL file contents are ignored during recovery, and recovered cached files must match the recorded output hash and size. If you change an on-disk layout, bump the relevant magic constant and think through compatibility; do not silently reinterpret old data.
-- `CacheLoad` copies through a separate `cp` process on purpose. The comment in `copy_file_with_cp` explains the `ETXTBSY`/inherited-file-descriptor problem; do not replace it with `std::fs::copy`.
+- `CacheLoad`/`CacheStore` (file copies) and the `scan` stage's `clang-scan-deps` cache store (an in-memory write) go through `copy_pool::CopyPool`. The file write holds a writable descriptor for its destination, and that descriptor must never be visible to threads that fork compiler/linker children: a child that inherits it keeps a test executable's inode busy and the later `exec` fails with `ETXTBSY`. `CopyPool` workers call `close_range(CLOSE_RANGE_UNSHARE)` before handling jobs, so the descriptor only exists in the worker's private table. These writes go directly to their final path; no temporary file + rename is needed because the descriptor never reaches the shared table. Do not run cache file writes on the shared `ThreadPool`, and do not reintroduce a `cp` subprocess or a direct `std::fs::copy`/`std::fs::write` for cache files in a command or in `scan`.
 
 ### Task graph and commands
 
 - `Task` paths are interned `Str` indices. Every entry in a task's `inputs` must be produced by another task; source files are read directly by `Command`s and are not graph inputs. `Build` panics if no task can start, if an output is produced twice, or if not all tasks finish.
-- All subprocess work for build tasks goes through `src/command.rs`; `scan`, `base_hash`, and `format` call their own tools directly. Every subprocess is spawned through `common::run_command`, which arms `PR_SET_PDEATHSIG` so children die with `zxbs`; do not call `Command::output`/`status` directly. Add new build behavior as a `Command` variant with `print()`, `run()`, and `kind()` rather than calling subprocesses directly from `plan` or `build`.
-- `CompileModule` compiles a `.cppm` into both PCM and object in one clang invocation because it is roughly as fast as producing the PCM alone. Do not split that without measuring.
+- All subprocess work for build tasks goes through `src/command.rs`; `scan`, `base_hash`, and `format` call their own tools directly. Subprocesses are spawned directly with `Command::output()`. There is deliberately no parent-death signal: losing a compiler/linker when `zxbs` is killed is harmless because every external tool writes to a random temporary path and only `zxbs` renames it into place, so a zombie can never publish an artifact. Add new build behavior as a `Command` variant with `print()`, `run()`, and `kind()` rather than calling subprocesses directly from `plan` or `build`.
+- Only the commands that run external tools (`CompileModule`, `CompileToObject`, `CompileAsmToObject`, `CompileToAssembly`, `ArchiveLib`, `LinkBinary`) write to a random temporary path and rename it into place. Everything the build system writes itself (cache copies/writes, test stamps) goes directly to its final path; the `CopyPool` makes a temporary file unnecessary.
 - Assembly output is a separate compiler invocation because clang cannot emit an object file and explicit assembly in one run. `--emit-asm` covers library, binary, and test `.cc` files; module object files are deliberately excluded. Plain `.s` files from an entry's `asm/` folder are compiled by `CompileAsmToObject` and archived with the entry's library objects.
 - `ArchiveLib` intentionally accepts an empty input list. `LinkBinary` uses the library list returned by `collect_lib_path_list`, which must list dependencies *after* their dependents for static linking.
 - `RunTest` passes `ZX_FUZZ_PATH`, buffers output, logs failures to stderr, exits `zxbs` with the test's status code on failure, and writes a 16-byte stamp on success. `RunBinary` inherits stdio so long-running programs and benchmarks remain visible.
@@ -109,6 +111,7 @@ The build system itself is a normal Cargo project: Rust edition 2024, nightly pi
 
 - `Config` and interned strings are leaked to get `'static` lifetimes. Functions commonly take `&'static Config` and `&'static str`. Do not remove leaking without a broad, deliberate refactor.
 - The thread pool does not support recursive spawning; tasks submitted to it should not submit more tasks. Pipeline stages through `JoinSet` instead, as `directory.rs` and `scan.rs` demonstrate.
+- `CopyPool` owns its threads (one per CPU core) and every worker starts with `close_range(3, ~0, CLOSE_RANGE_UNSHARE)`, which atomically gives it a private descriptor table and closes every inherited descriptor. A cache file's writable descriptor therefore lives only in that worker's private descriptor table, and a worker can never keep a descriptor opened by another thread alive. Copies and cache writes must stay on `CopyPool`: `ThreadPool` threads share the process descriptor table and a fork from any of them would leak the descriptor.
 - `JoinSet` type-erases its result channel through `ErasedResult` so crossbeam's channel is not monomorphized for every result type. Keep the boxed payload and `downcast` in `join_next` when touching that code.
 - Build concurrency is capped at `std::thread::available_parallelism()`, but the tasks still run on the shared 128-thread pool.
 - The build lock is held for the whole build/test/run/clean operation. `fmt` deliberately does not take it and must not delete build output.
@@ -177,5 +180,6 @@ Before finishing, confirm:
 - Graph traversals remain iterative and `try_*` input handling remains panic-free.
 - `README.md` reflects user-visible changes, including CLI flags, release behavior, and runtime requirements.
 - Task/artifact counts and comments in `tests/plan.rs` and `tests/end_to_end.rs` are updated, along with tracer colors in `tests/tracer.rs` when a `CommandKind` changes.
+- Cache copies and the scan cache writes still run on `CopyPool`; no writable cache file descriptor is opened on a shared thread.
 - Formatting, clippy, and the debug/release test suites pass; fuzzing was run if the task required it. Test and fuzz builds still use `panic = "abort"` (`tests/panic_abort.rs` and the profiles in `fuzz/Cargo.toml`).
 - No git operations, dependency additions, or unrelated file changes were made.

@@ -17,6 +17,7 @@ pub mod cache;
 pub mod command;
 pub mod common;
 pub mod config;
+pub mod copy_pool;
 pub mod directory;
 pub mod format;
 pub mod hash;
