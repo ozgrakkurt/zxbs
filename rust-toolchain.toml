@@ -1,0 +1,5 @@
+# Tests are built with `panic = "abort"` to match release builds. libtest only
+# supports that on nightly via `-Z panic-abort-tests`, which is enabled in
+# .cargo/config.toml. release.sh also needs nightly for `-Z build-std`.
+[toolchain]
+channel = "nightly"

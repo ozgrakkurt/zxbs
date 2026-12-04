@@ -4,6 +4,15 @@ version = "0.0.0"
 publish = false
 edition = "2024"
 
+# Match the release build: fuzz bugs are found by aborting, not by unwinding,
+# so libFuzzer sees the same behavior as the program being fuzzed. This
+# workspace does not inherit the root workspace profiles.
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+
 [package.metadata]
 cargo-fuzz = true
 

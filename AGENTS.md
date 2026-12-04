@@ -11,7 +11,7 @@ This file is for coding agents working in the `zxbs` repository. Read `README.md
 - Use a fixed source layout: entries containing `mod/`, `lib/`, `bin/`, `test/`, and an optional `deps` file.
 - Use `.cppm` for module interface files and `.cc` for regular source files.
 
-The build system itself is a normal Cargo project: Rust edition 2024, `panic = "abort"`, very few dependencies, and no async runtime. The runtime dependencies are `nojson`, `xxhash-rust`, `crossbeam-channel`, `rand`, and `libc` (used to arm `PR_SET_PDEATHSIG` when spawning child processes). Concurrency is implemented with `thread_pool::ThreadPool` and `JoinSet`.
+The build system itself is a normal Cargo project: Rust edition 2024, nightly pinned by `rust-toolchain.toml`, `panic = "abort"` in every profile (tests included, via `-Z panic-abort-tests` in `.cargo/config.toml`), very few dependencies, and no async runtime. The runtime dependencies are `nojson`, `xxhash-rust`, `crossbeam-channel`, `rand`, and `libc` (used to arm `PR_SET_PDEATHSIG` when spawning child processes). Concurrency is implemented with `thread_pool::ThreadPool` and `JoinSet`.
 
 ## Ground rules
 
@@ -152,7 +152,7 @@ cargo test --all-targets --all-features
 cargo test --all-targets --all-features --release
 ```
 
-Run these from the repository root. Both debug and release suites matter because the profiles use `panic = "abort"`.
+Run these from the repository root. Both debug and release suites matter because the profiles use `panic = "abort"`. The nightly toolchain is pinned by `rust-toolchain.toml` and `.cargo/config.toml` enables `-Z panic-abort-tests`, which is required for test harnesses to abort; `tests/panic_abort.rs` fails if the suite is ever built without it.
 
 - There are no unit tests in `src/`. Tests are integration tests in `tests/`; filesystem tests use `tests/tmp_dir::TempDir`, and C++ integration fixtures come from `tests/make_folders/`.
 - Tests must be fast, deterministic, and self-cleaning. IO is allowed, but use temporary directories and try to remove created files. Avoid network access, sleeps, and long-running work.
@@ -160,11 +160,11 @@ Run these from the repository root. Both debug and release suites matter because
 - `tests/plan.rs` and `tests/end_to_end.rs` assert exact task and artifact counts. If you add a command, output, or cache store, update those constants and the explanatory comments.
 - `tests/end_to_end.rs` exercises a cold build and a fully cached warm rebuild. Keep both paths working; a change that breaks warm-cache dependency edges is a regression.
 - Do not run `cargo update` unless the task is specifically about dependency or lockfile updates.
-- `./check_all.sh` is the maintainer's full validation script: it runs `cargo update`, `cargo fmt --check`, clippy, debug and release tests, then the nightly fuzz-folder checks (`cargo +nightly update --manifest-path=./fuzz/Cargo.toml`, `cargo +nightly fmt --check --manifest-path=./fuzz/Cargo.toml`, and clippy) and `make fuzz` unless `SKIP_FUZZ_TESTS=1`. It mutates both lockfiles and needs nightly with the `rustfmt` and `clippy` components plus `parallel`. Do not run it unless the task asks for full validation.
-- `./release.sh` runs `check_all.sh` with `SKIP_FUZZ_TESTS=1`, then builds the static musl release binary with nightly `-Z build-std=std,panic_abort`, `backtrace-trace-only`, and fat LTO (`--config 'profile.release.lto="fat"'`). It requires the nightly toolchain with the `rust-src`, `rustfmt`, and `clippy` components, and the target selected by `TARGET` (default `x86_64-unknown-linux-musl`). `TARGET_CPU` defaults to `znver4`; the GitHub release workflow runs it on every push to `main`. Do not run it unless the task asks for a release build.
+- `./check_all.sh` is the maintainer's full validation script: it runs `cargo update`, `cargo fmt --check`, clippy, debug and release tests, then the nightly fuzz-folder checks (`cargo +nightly update --manifest-path=./fuzz/Cargo.toml`, `cargo +nightly fmt --check --manifest-path=./fuzz/Cargo.toml`, and clippy) and `make fuzz` unless `SKIP_FUZZ_TESTS=1`. It mutates both lockfiles and needs the pinned nightly with the `rustfmt` and `clippy` components plus `parallel`. Do not run it unless the task asks for full validation.
+- `./release.sh` runs `check_all.sh` with `SKIP_FUZZ_TESTS=1`, then builds the static musl release binary with nightly `-Z build-std=std,panic_abort`, `backtrace-trace-only`, and fat LTO (`--config 'profile.release.lto="fat"'`). It requires the pinned nightly toolchain with the `rust-src`, `rustfmt`, and `clippy` components, and the target selected by `TARGET` (default `x86_64-unknown-linux-musl`). `TARGET_CPU` defaults to `znver4`; the GitHub release workflow runs it on every push to `main`. Do not run it unless the task asks for a release build.
 - Fuzz targets live in `fuzz/` with a separate manifest and are not part of default verification. Run them only when requested or when changing parser/graph/cache/WAL, deep-hash, build-scheduler, or tracer logic, and say so if they were not run. The fuzz folder has its own format and clippy commands.
 - `make fuzz` runs every fuzz target in parallel for `FUZZ_TIME` seconds (30 by default) and requires GNU `parallel` and `cargo-fuzz`.
-- Both the host and the target must be `x86_64-linux`. Host requirements for the full test suite are the runtime tools listed in the README: `clang++`, `clang-scan-deps`, `llvm-ar`, `clang-format`, and `lld`. `release.sh` additionally needs nightly with its `rust-src`, `rustfmt`, and `clippy` components and the selected target installed.
+- Both the host and the target must be `x86_64-linux`. Building and testing require the pinned nightly toolchain from `rust-toolchain.toml` (tests use `-Z panic-abort-tests`). Host requirements for the full test suite are the runtime tools listed in the README: `clang++`, `clang-scan-deps`, `llvm-ar`, `clang-format`, and `lld`. `check_all.sh` and `release.sh` additionally need nightly's `rustfmt` and `clippy` components, and `release.sh` needs its `rust-src` component and the selected target installed.
 
 ## Review checklist
 
@@ -177,5 +177,5 @@ Before finishing, confirm:
 - Graph traversals remain iterative and `try_*` input handling remains panic-free.
 - `README.md` reflects user-visible changes, including CLI flags, release behavior, and runtime requirements.
 - Task/artifact counts and comments in `tests/plan.rs` and `tests/end_to_end.rs` are updated, along with tracer colors in `tests/tracer.rs` when a `CommandKind` changes.
-- Formatting, clippy, and the debug/release test suites pass; fuzzing was run if the task required it.
+- Formatting, clippy, and the debug/release test suites pass; fuzzing was run if the task required it. Test and fuzz builds still use `panic = "abort"` (`tests/panic_abort.rs` and the profiles in `fuzz/Cargo.toml`).
 - No git operations, dependency additions, or unrelated file changes were made.

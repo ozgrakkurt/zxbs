@@ -1,0 +1,5 @@
+# Compile test harnesses with panic=abort so tests behave like release builds.
+# This requires nightly Cargo/rustc (pinned in rust-toolchain.toml); stable
+# Cargo ignores the test profile's `panic` setting and builds unwinding tests.
+[unstable]
+panic-abort-tests = true

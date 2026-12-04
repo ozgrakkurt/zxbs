@@ -7,9 +7,10 @@
 # `panic = "abort"`. Rebuilding std with `backtrace-trace-only` removes the
 # backtrace/symbolization code while keeping panic messages.
 #
-# This requires nightly with the rust-src, rustfmt and clippy components plus
-# the musl target. rustfmt and clippy are needed because check_all.sh lints and
-# formats the fuzz crate with nightly:
+# The repository pins nightly in rust-toolchain.toml. This additionally
+# requires the rust-src, rustfmt and clippy components plus the musl target.
+# rustfmt and clippy are needed because check_all.sh lints and formats the fuzz
+# crate with nightly:
 #   rustup component add rust-src rustfmt clippy --toolchain nightly
 #   rustup target add x86_64-unknown-linux-musl --toolchain nightly
 #

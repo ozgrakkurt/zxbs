@@ -3,6 +3,10 @@
 # Fail early if one of the commands fail
 set -euo pipefail
 
+# The toolchain is pinned to nightly in rust-toolchain.toml and
+# .cargo/config.toml enables -Z panic-abort-tests, so the tests below are built
+# with panic=abort like the release build.
+
 # release.sh runs this script with fuzz tests skipped.
 cargo update
 cargo fmt --check

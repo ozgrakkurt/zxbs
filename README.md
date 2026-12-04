@@ -47,7 +47,7 @@ sudo pacman -S clang llvm lld
 
 ## Build from source
 
-Building requires [rust](https://rust-lang.org/learn/get-started/). `release.sh` uses nightly with the `rust-src`, `rustfmt`, and `clippy` components and the musl target:
+Building requires [rustup](https://rust-lang.org/learn/get-started/). The toolchain is pinned to nightly in `rust-toolchain.toml`, which rustup installs automatically. Nightly is required because tests are built with `panic = "abort"` (via `-Z panic-abort-tests` in `.cargo/config.toml`) and `release.sh` rebuilds `std`. `release.sh` also needs the `rust-src`, `rustfmt`, and `clippy` components and the musl target:
 
 ```bash
 rustup component add rust-src rustfmt clippy --toolchain nightly
@@ -308,6 +308,8 @@ cargo test --all-targets --all-features
 cargo test --all-targets --all-features --release
 ```
 
+The test suites are built with `panic = "abort"`, exactly like release builds: `.cargo/config.toml` enables nightly's `-Z panic-abort-tests` and `rust-toolchain.toml` pins nightly. `tests/panic_abort.rs` fails if the suite is built without it.
+
 `./check_all.sh` runs all of the above plus the nightly fuzz-folder checks and fuzz tests.
 
 ### Writing Tests
@@ -328,7 +330,7 @@ implementation part that does return a Result and a panicking wrapper that is us
 
 ### Fuzz Tests
 
-Fuzz tests are located in the `fuzz` folder and can be run with regular `cargo +nightly fuzz` commands.
+Fuzz tests are located in the `fuzz` folder and can be run with regular `cargo +nightly fuzz` commands. The fuzz targets are built with `panic = "abort"` (see `fuzz/Cargo.toml`) so fuzzing sees the same aborting behavior as release builds.
 
 `make fuzz` can be used to run all fuzz tests in parallel, each for 30 seconds.
 

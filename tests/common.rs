@@ -174,11 +174,15 @@ fn test_run_command_child_dies_with_parent() {
         });
 
         // The pid file exists only after `run_command` armed the signal and
-        // exec'd the shell, so exiting now can only orphan an armed child.
+        // exec'd the shell, so returning now can only orphan an armed child.
         if !wait_for_path(Path::new(&pid_file), TEST_TIMEOUT) {
             std::process::exit(1);
         }
-        std::process::exit(0);
+        // Return instead of exiting so the harness can report success and this
+        // re-executed process exits with status 0. Under panic=abort the
+        // harness runs tests in a subprocess; exiting here with 0 directly
+        // would be reported as an unexpected exit status.
+        return;
     }
 
     let folder = TempDir::new();
