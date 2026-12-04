@@ -20,9 +20,11 @@ fn str_member<'a, 'b>(value: nojson::RawJsonValue<'a, 'b>, name: &str) -> &'a st
     member(value, name).as_string_str().unwrap()
 }
 
-const KINDS: [CommandKind; 9] = [
+const KINDS: [CommandKind; 11] = [
     CommandKind::CompileModule,
     CommandKind::CompileToObject,
+    CommandKind::CompileAsmToObject,
+    CommandKind::CompileToAssembly,
     CommandKind::ArchiveLib,
     CommandKind::LinkBinary,
     CommandKind::RunBinary,

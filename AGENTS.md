@@ -8,7 +8,7 @@ This file is for coding agents working in the `zxbs` repository. Read `README.md
 
 - Target `x86_64-linux` with clang.
 - Do not use libc, the standard library, headers, or external code.
-- Use a fixed source layout: entries containing `mod/`, `lib/`, `bin/`, `test/`, and an optional `deps` file.
+- Use a fixed source layout: entries containing `mod/`, `lib/`, `asm/`, `bin/`, `test/`, and an optional `deps` file.
 - Use `.cppm` for module interface files and `.cc` for regular source files.
 
 The build system itself is a normal Cargo project: Rust edition 2024, nightly pinned by `rust-toolchain.toml`, `panic = "abort"` in every profile (tests included, via `-Z panic-abort-tests` in `.cargo/config.toml`), very few dependencies, and no async runtime. The runtime dependencies are `nojson`, `xxhash-rust`, `crossbeam-channel`, `rand`, and `libc` (used to arm `PR_SET_PDEATHSIG` when spawning child processes). Concurrency is implemented with `thread_pool::ThreadPool` and `JoinSet`.
@@ -77,10 +77,10 @@ The build system itself is a normal Cargo project: Rust edition 2024, nightly pi
 
 - A *basic hash* is `hash_ordered(&[source_path_bytes, file_contents])`.
 - A *deep hash* aggregates the base hash, the source's basic hash, the deep hashes of imported modules/entries, and deterministic domain markers. `clang-scan-deps` results are cached under `mix_hashes(mix_hashes(base_hash, basic_hash), hash_bytes(b"clang-scan-deps-marker"))`.
-- Module object hashes are the module PCM hash mixed with `b"object"`. `.cc` object hashes are the source basic hash mixed with the entry PCM hash. Assembly hashes mix the object hash with `b"assembly"`. Executable hashes mix the object hash with the link base hash. Test stamp hashes mix the executable hash with `b"stamp"`.
+- Module object hashes are the module PCM hash mixed with `b"object"`. `.cc` object hashes are the source basic hash mixed with the entry PCM hash. Emitted assembly hashes mix the object hash with `b"assembly"`. Assembly source object hashes mix the base hash and the source basic hash with `b"assembly source object"`. Executable hashes mix the object hash with the link base hash. Test stamp hashes mix the executable hash with `b"stamp"`.
 - Use `hash_ordered()` for sequences and `UnorderedHashCombiner` for order-independent sets. Use `mix_hashes()` for pairs. Mix a fixed marker when combining domains so hashes cannot collide across artifact kinds.
 - `Hash` is `u128` (xxh3-128). Prefer `crate::hash::{HashMap, HashSet}` for hot maps and sets.
-- Any configuration that changes compiler or linker output must be represented in `cxxflags`/`ldflags` (they are hashed automatically) or explicitly added to `base_hash::hash_flags()`. Adding an output-affecting flag without updating the hash causes stale-cache bugs.
+- Any configuration that changes compiler or linker output must be represented in `cxxflags`/`asmflags`/`ldflags` (they are hashed automatically) or explicitly added to `base_hash::hash_flags()`. Adding an output-affecting flag without updating the hash causes stale-cache bugs.
 - Every artifact-producing task needs a matching `CacheStore` task unless it was loaded from cache. A `CacheLoad` task must carry the same `inputs` as the production task it replaces so the dependency graph still orders correctly.
 - The build asserts that every output is produced exactly once and that all tasks finish. Preserve those invariants when adding tasks.
 - Cache file names are deep hashes. `CacheStore` writes the cache file and a WAL file; `CacheLoad` verifies the expected output hash.
@@ -92,7 +92,7 @@ The build system itself is a normal Cargo project: Rust edition 2024, nightly pi
 - `Task` paths are interned `Str` indices. Every entry in a task's `inputs` must be produced by another task; source files are read directly by `Command`s and are not graph inputs. `Build` panics if no task can start, if an output is produced twice, or if not all tasks finish.
 - All subprocess work for build tasks goes through `src/command.rs`; `scan`, `base_hash`, and `format` call their own tools directly. Every subprocess is spawned through `common::run_command`, which arms `PR_SET_PDEATHSIG` so children die with `zxbs`; do not call `Command::output`/`status` directly. Add new build behavior as a `Command` variant with `print()`, `run()`, and `kind()` rather than calling subprocesses directly from `plan` or `build`.
 - `CompileModule` compiles a `.cppm` into both PCM and object in one clang invocation because it is roughly as fast as producing the PCM alone. Do not split that without measuring.
-- Assembly output is a separate compiler invocation because clang cannot emit an object file and explicit assembly in one run. `--emit-asm` covers library, binary, and test `.cc` files; module object files are deliberately excluded.
+- Assembly output is a separate compiler invocation because clang cannot emit an object file and explicit assembly in one run. `--emit-asm` covers library, binary, and test `.cc` files; module object files are deliberately excluded. Plain `.s` files from an entry's `asm/` folder are compiled by `CompileAsmToObject` and archived with the entry's library objects.
 - `ArchiveLib` intentionally accepts an empty input list. `LinkBinary` uses the library list returned by `collect_lib_path_list`, which must list dependencies *after* their dependents for static linking.
 - `RunTest` passes `ZX_FUZZ_PATH`, buffers output, logs failures to stderr, exits `zxbs` with the test's status code on failure, and writes a 16-byte stamp on success. `RunBinary` inherits stdio so long-running programs and benchmarks remain visible.
 - Adding a `CommandKind` also requires updating the color mapping in `src/tracer.rs` and the expected colors in `tests/tracer.rs`.
@@ -117,7 +117,7 @@ The build system itself is a normal Cargo project: Rust edition 2024, nightly pi
 
 The integration tests in `tests/end_to_end.rs` and `tests/plan.rs` compile C++ fixtures for real, and `tests/scan.rs` runs `clang-scan-deps` over them. Fixture code in `tests/make_folders/` must respect these rules:
 
-- Layout is `<src>/<entry>/mod/<entry>.cppm` (required root module) plus optional `lib/`, `bin/`, `test/` folders and a `deps` file.
+- Layout is `<src>/<entry>/mod/<entry>.cppm` (required root module) plus optional `lib/`, `asm/`, `bin/`, `test/` folders and a `deps` file.
 - Every `.cppm` must provide exactly one module interface: `<entry>` for the root module or `<entry>:<submodule>` otherwise. The root module must import every submodule of its entry.
 - `.cc` files may be ordinary translation units or module implementation units (`module <entry>;`), but must not provide a module interface.
 - `deps` is a newline-separated list of direct entry dependencies. Duplicates and self-dependencies are rejected.

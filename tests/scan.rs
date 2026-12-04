@@ -72,6 +72,7 @@ fn test_empty() {
     assert!(info.module.is_empty());
     assert!(info.mod_dep_matrix.is_empty());
     assert!(info.lib.is_empty());
+    assert!(info.asm.is_empty());
     assert!(info.bin.is_empty());
     assert!(info.test.is_empty());
     assert!(info.deps.is_empty());
@@ -143,6 +144,11 @@ fn check_baselib_info(info: &BuildInfo, interner: &mut Interner) {
         assert!(info.lib[i].contains(&interner.insert(name)));
     }
 
+    assert_eq!(info.asm[i].len(), 1);
+    for name in ["start"] {
+        assert!(info.asm[i].contains(&interner.insert(name)));
+    }
+
     assert_eq!(info.bin[i].len(), 1);
     for name in ["memcpy_bench"] {
         assert!(info.bin[i].contains(&interner.insert(name)));
@@ -203,6 +209,7 @@ fn check_iolib_info(info: &BuildInfo, interner: &mut Interner) {
     assert_eq!(&mod_dep_matrix, &info.mod_dep_matrix[i]);
 
     assert!(info.lib[i].is_empty());
+    assert!(info.asm[i].is_empty());
 
     assert_eq!(info.bin[i].len(), 1);
     for name in ["direct_io_example"] {
@@ -240,6 +247,7 @@ fn check_myapp_info(info: &BuildInfo, interner: &mut Interner) {
     assert_eq!(&mod_dep_matrix, &info.mod_dep_matrix[i]);
 
     assert!(info.lib[i].is_empty());
+    assert!(info.asm[i].is_empty());
 
     assert_eq!(info.bin[i].len(), 1);
     for name in ["myapp"] {
@@ -339,6 +347,7 @@ fn check_all_basic_hashes(
         for folder_and_ext in [
             ("mod", "cppm"),
             ("lib", "cc"),
+            ("asm", "s"),
             ("bin", "cc"),
             ("test", "cc"),
         ] {
@@ -347,6 +356,7 @@ fn check_all_basic_hashes(
             let parts: Vec<&str> = match folder {
                 "mod" => info.module[i].iter().map(|&p| interner.get(p)).collect(),
                 "lib" => info.lib[i].iter().map(|&p| interner.get(p)).collect(),
+                "asm" => info.asm[i].iter().map(|&p| interner.get(p)).collect(),
                 "bin" => info.bin[i].iter().map(|&p| interner.get(p)).collect(),
                 "test" => info.test[i].iter().map(|&p| interner.get(p)).collect(),
                 _ => unreachable!(),
@@ -377,6 +387,7 @@ fn test_simple() {
     assert_eq!(info.module.len(), 3);
     assert_eq!(info.mod_dep_matrix.len(), 3);
     assert_eq!(info.lib.len(), 3);
+    assert_eq!(info.asm.len(), 3);
     assert_eq!(info.bin.len(), 3);
     assert_eq!(info.test.len(), 3);
     assert_eq!(info.deps.len(), 3);
@@ -385,7 +396,7 @@ fn test_simple() {
     check_iolib_info(&info, &mut interner);
     check_myapp_info(&info, &mut interner);
 
-    check_all_basic_hashes(&info, &interner, tree.cfg.src_path.to_str().unwrap(), 22);
+    check_all_basic_hashes(&info, &interner, tree.cfg.src_path.to_str().unwrap(), 23);
 
     // check_subcommand accepts every subcommand that refers to parts that
     // actually exist.
@@ -629,6 +640,10 @@ fn test_optional_folders_and_deps() {
         std::fs::create_dir_all(&lib_path).unwrap();
         std::fs::write(lib_path.join("helper.cc"), "import parts;\n").unwrap();
 
+        let asm_path = entry_path.join("asm");
+        std::fs::create_dir_all(&asm_path).unwrap();
+        std::fs::write(asm_path.join("start.s"), ".text\n").unwrap();
+
         let bin_path = entry_path.join("bin");
         std::fs::create_dir_all(&bin_path).unwrap();
         std::fs::write(
@@ -669,12 +684,13 @@ fn test_optional_folders_and_deps() {
     let parts = entry_index(&info, &mut interner, "parts");
     check_modules(&info, &mut interner, parts, &["parts"], &[]);
     check_part_list(&info.lib[parts], &mut interner, &["helper"]);
+    check_part_list(&info.asm[parts], &mut interner, &["start"]);
     check_part_list(&info.bin[parts], &mut interner, &["tool"]);
     check_part_list(&info.test[parts], &mut interner, &["check"]);
     check_deps(&info, &mut interner, parts, &[]);
 
-    // solo(1) + leaf(1) + app(1) + parts(4)
-    check_all_basic_hashes(&info, &interner, tree.cfg.src_path.to_str().unwrap(), 7);
+    // solo(1) + leaf(1) + app(1) + parts(5)
+    check_all_basic_hashes(&info, &interner, tree.cfg.src_path.to_str().unwrap(), 8);
 }
 
 fn make_entry_graph(interner: &mut Interner, names: &[&str]) -> (Vec<Str>, HashMap<Str, u32>) {

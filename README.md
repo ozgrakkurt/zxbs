@@ -109,11 +109,13 @@ Regular C++ files use the `.cc` extension.
 Dependencies between parts (entries) of the project are specified with `deps` files.
 
 - A project consists of entries.
-- An entry consists of module (`mod`), library (`lib`), test (`test`) and binary (`bin`) folders.
+- An entry consists of module (`mod`), library (`lib`), assembly (`asm`), test (`test`) and binary (`bin`) folders.
 - An entry may have a `deps` file which includes a newline separated list of names of entries that this entry depends on.
 - Module folder consists of `.cppm` files. Each file is expected to export a submodule named `<entry_name>:<module_file_name>`.
 - Module folder is expected to contain a module file named `<entry_name>.cppm` which is expected to define the root module `<entry_name>`. The root module is expected to import all submodules of that entry.
 - Library folder consists of `.cc` files. Each file is compiled into an object file (`.o`) and these files are archived to create a static library file (`.a`).
+- Assembly folder consists of `.s` files. Each file is compiled into an object file (`.o`) and archived into the entry's static library together with the library files.
+- Assembly files are plain assembly: they don't go through the C++ preprocessor or the module system.
 - Test folder consists of `.cc` files. Each file is compiled into an object file (`.o`) and linked to an executable file.
 - Binary folder consists of `.cc` files. Each file is compiled into an object file (`.o`) and linked into an executable file.
 
@@ -128,6 +130,8 @@ Dependencies between parts (entries) of the project are specified with `deps` fi
     │   └── <submodule_name>.cppm
     ├── lib/                       # optional
     │   └── <impl_file>.cc
+    ├── asm/                       # optional
+    │   └── <asm_file>.s
     ├── bin/                       # optional
     │   └── <binary_target_name>.cc
     └── test/                      # optional
@@ -149,6 +153,8 @@ Dependencies between parts (entries) of the project are specified with `deps` fi
 │   │       ├── lib/
 │   │       │   ├── <impl_file>.o
 │   │       │   └── lib<entry_name>.a
+│   │       ├── asm/
+│   │       │   └── <asm_file>.o
 │   │       ├── bin/
 │   │       │   ├── <binary_target_name>.o
 │   │       │   └── <binary_target_name>
@@ -231,6 +237,13 @@ The compiler is configured to not link libc so the c++ project is expected to pr
 
 It is possible to avoid implementing some of these functions if the project doesn't make clang generate calls to them. For example it is fairly easy to avoid the need for
 a `memmove` implementation.
+
+## Assembly Sources
+
+An entry may have an `asm` folder containing `.s` files. Each file is compiled with the configured `--cxx` driver using assembly-specific flags and
+the resulting object file is archived into the entry's static library. The build system definitions (`ZX_DEV`, `ZX_DEBUG_INFO`, `ZX_FUZZ` and
+`ZX_FUZZ_UNLIMITED`) are passed to assembly compilation too. The assembly source is passed directly to the driver, so it is plain assembly and cannot
+import modules.
 
 ## Assembly Output
 

@@ -20,6 +20,7 @@ fn config() -> &'static Config {
         clang_format: "",
         linker: "ld.lld",
         cxxflags: &[],
+        asmflags: &[],
         ldflags: &[],
         build_path: Path::new("/build"),
         build_lock_path: Path::new("/lock"),
@@ -48,6 +49,7 @@ fn random_hash(fuzz_input: &mut Unstructured) -> Option<Hash> {
 enum FileKind {
     Module,
     Lib,
+    Asm,
     Bin,
     Test,
 }
@@ -69,6 +71,7 @@ struct EntrySpec {
     // For each module part, the indices of the parts it depends on.
     module_deps: Vec<Vec<usize>>,
     libs: Vec<String>,
+    asms: Vec<String>,
     bins: Vec<String>,
     tests: Vec<String>,
 }
@@ -117,6 +120,9 @@ fn make_spec(fuzz_input: &mut Unstructured) -> Option<Spec> {
         let num_libs = count(fuzz_input, 3);
         let libs: Vec<String> = (0..num_libs).map(|i| format!("l{}", i)).collect();
 
+        let num_asms = count(fuzz_input, 3);
+        let asms: Vec<String> = (0..num_asms).map(|i| format!("a{}", i)).collect();
+
         let num_bins = count(fuzz_input, 3);
         let bins: Vec<String> = (0..num_bins).map(|i| format!("b{}", i)).collect();
 
@@ -139,6 +145,16 @@ fn make_spec(fuzz_input: &mut Unstructured) -> Option<Spec> {
             files.push(FileSpec {
                 path,
                 kind: FileKind::Lib,
+                entry: entry_idx,
+                hash,
+            });
+        }
+        for part in asms.iter() {
+            let path = format!("/src/{}/asm/{}.s", name, part);
+            let hash = mix_hashes(hash_bytes(path.as_bytes()), random_hash(fuzz_input)?);
+            files.push(FileSpec {
+                path,
+                kind: FileKind::Asm,
                 entry: entry_idx,
                 hash,
             });
@@ -170,6 +186,7 @@ fn make_spec(fuzz_input: &mut Unstructured) -> Option<Spec> {
             modules,
             module_deps,
             libs,
+            asms,
             bins,
             tests,
         });
@@ -234,6 +251,17 @@ fn make_info(spec: &Spec, interner: &mut Interner) -> BuildInfo {
                 .collect()
         })
         .collect();
+    let asm: Vec<Vec<_>> = spec
+        .entries
+        .iter()
+        .map(|entry| {
+            entry
+                .asms
+                .iter()
+                .map(|part| interner.insert(part))
+                .collect()
+        })
+        .collect();
     let bin: Vec<Vec<_>> = spec
         .entries
         .iter()
@@ -269,6 +297,7 @@ fn make_info(spec: &Spec, interner: &mut Interner) -> BuildInfo {
         module,
         mod_dep_matrix,
         lib,
+        asm,
         bin,
         test,
         deps,
@@ -287,6 +316,9 @@ fn snapshot(hashes: &DeepHashes) -> Vec<Hash> {
         out.extend_from_slice(list);
     }
     for list in hashes.lib_object.iter() {
+        out.extend_from_slice(list);
+    }
+    for list in hashes.asm_object.iter() {
         out.extend_from_slice(list);
     }
     for list in hashes.lib_asm.iter() {
@@ -365,6 +397,14 @@ fuzz_target!(|data: &[u8]| {
             assert_eq!(base.entry_pcm[entry], after.entry_pcm[entry]);
             assert_ne!(base.lib_object[entry], after.lib_object[entry]);
             assert_ne!(base.lib_asm[entry], after.lib_asm[entry]);
+            assert_ne!(
+                base.entry_lib_archive[entry],
+                after.entry_lib_archive[entry]
+            );
+        }
+        FileKind::Asm => {
+            assert_eq!(base.entry_pcm[entry], after.entry_pcm[entry]);
+            assert_ne!(base.asm_object[entry], after.asm_object[entry]);
             assert_ne!(
                 base.entry_lib_archive[entry],
                 after.entry_lib_archive[entry]

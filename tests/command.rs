@@ -3,8 +3,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::sync::{Arc, Mutex};
 
 use zxbs::command::{
-    ArchiveLib, CacheLoad, CacheStore, Command, CommandKind, CompileModule, CompileToAssembly,
-    CompileToObject, LinkBinary, RunBinary, RunTest, TestCmd,
+    ArchiveLib, CacheLoad, CacheStore, Command, CommandKind, CompileAsmToObject, CompileModule,
+    CompileToAssembly, CompileToObject, LinkBinary, RunBinary, RunTest, TestCmd,
 };
 use zxbs::hash::{Hash, hash_bytes};
 
@@ -48,6 +48,16 @@ fn make_commands() -> Vec<(Command, CommandKind, &'static str)> {
             }),
             CommandKind::CompileToObject,
             "<cxx> <cxxflags> in.cc -c -o out.o",
+        ),
+        (
+            Command::CompileAsmToObject(CompileAsmToObject {
+                cxx: "clang++",
+                asmflags: &["--target=x86_64-linux-none"],
+                input: "in.s",
+                output: "out.o",
+            }),
+            CommandKind::CompileAsmToObject,
+            "<cxx> <asmflags> in.s -c -o out.o",
         ),
         (
             Command::CompileToAssembly(CompileToAssembly {
@@ -273,6 +283,18 @@ fn test_compile_to_object_failure_panics() {
         cxx: failing_tool(),
         cxxflags: &[],
         input: "in.cc",
+        output: "out.o",
+    }
+    .run();
+}
+
+#[test]
+#[should_panic(expected = "Compile assembly (.s) to .o Failed")]
+fn test_compile_asm_to_object_failure_panics() {
+    CompileAsmToObject {
+        cxx: failing_tool(),
+        asmflags: &[],
+        input: "in.s",
         output: "out.o",
     }
     .run();

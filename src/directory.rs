@@ -170,6 +170,11 @@ pub fn create_build_directories(
             std::fs::create_dir(lib_build_path).unwrap();
         });
 
+        let asm_build_path = entry_path.join("asm");
+        join_set.spawn(thread_pool, move || {
+            std::fs::create_dir(asm_build_path).unwrap();
+        });
+
         let bin_build_path = entry_path.join("bin");
         join_set.spawn(thread_pool, move || {
             std::fs::create_dir(bin_build_path).unwrap();

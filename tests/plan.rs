@@ -24,17 +24,18 @@ use tmp_dir::TempDir;
 // The source tree used by the plan tests contains 3 entries. The tasks
 // emitted for each entry break down as:
 //
-// base:  5 modules * (1 compile + 2 stores) + 2 lib objs * 2 + 1 archive * 2
-//        + 3 tests * 6 + 1 bin * 4                          = 43
+// base:  5 modules * (1 compile + 2 stores) + 2 lib objs * 2
+//        + 1 asm obj * 2 + 1 archive * 2
+//        + 3 tests * 6 + 1 bin * 4                          = 45
 // io:    5 modules * 3 + 0 lib objs * 2 + 1 archive * 2
 //        + 3 tests * 6 + 1 bin * 4                          = 39
 // myapp: 1 module * 3 + 0 lib objs * 2 + 1 archive * 2
 //        + 0 tests * 6 + 1 bin * 4                          = 9
 //
-// for a total of 91 tasks. 51 distinct artifacts get stored to the cache
-// (91 - 40 non-store commands).
-const NUM_TASKS: usize = 91;
-const NUM_STORED_ARTIFACTS: usize = 51;
+// for a total of 93 tasks. 52 distinct artifacts get stored to the cache
+// (93 - 41 non-store commands).
+const NUM_TASKS: usize = 93;
+const NUM_STORED_ARTIFACTS: usize = 52;
 
 fn make_config(folder: &str) -> &'static Config {
     make_config_with_extra_flags(folder, &[])
@@ -241,6 +242,41 @@ fn check_obj_task(
                 ),
             );
             assert_eq!(co.output, obj_path);
+        }
+        _ => unreachable!(),
+    }
+}
+
+// Check a CompileAsmToObject task for an assembly source in the asm folder.
+fn check_asm_obj_task(
+    task: &Task,
+    interner: &Interner,
+    build_path: &str,
+    src_path: &str,
+    entry_name: &str,
+    part_name: &str,
+) {
+    assert_eq!(interner.get(task.part_name), part_name);
+
+    // Source files are read directly by the command, so they are not task
+    // graph inputs.
+    assert!(task.inputs.is_empty());
+
+    let obj_path = format!("{}/entry/{}/asm/{}.o", build_path, entry_name, part_name);
+    assert_eq!(strs(interner, &task.outputs), vec![obj_path.as_str()]);
+
+    match &task.command {
+        Some(Command::CompileAsmToObject(ca)) => {
+            assert_eq!(ca.cxx, "clang++");
+            assert_eq!(
+                ca.input,
+                format!("{}/{}/asm/{}.s", src_path, entry_name, part_name),
+            );
+            assert_eq!(ca.output, obj_path);
+            assert!(ca.asmflags.contains(&"--target=x86_64-linux-none"));
+            assert!(ca.asmflags.contains(&"-DZX_DEV"));
+            assert!(ca.asmflags.contains(&"-DZX_DEBUG_INFO"));
+            assert!(!ca.asmflags.contains(&"-std=c++23"));
         }
         _ => unreachable!(),
     }
@@ -479,8 +515,34 @@ fn check_entry_tasks(
         }
     }
 
-    // Lib archive task. Inputs are all the module objects followed by all the
-    // lib objects.
+    // Assembly object tasks. They have no graph inputs and are archived with
+    // the lib objects.
+    for &part in info.asm[eidx].iter() {
+        let part_name = interner.get(part);
+
+        check_asm_obj_task(
+            entry_tasks[i],
+            interner,
+            build_path,
+            src_path,
+            &entry_name,
+            part_name,
+        );
+        i += 1;
+
+        let obj_path = format!("{}/entry/{}/asm/{}.o", build_path, entry_name, part_name);
+        check_store_task(
+            entry_tasks[i],
+            interner,
+            &obj_path,
+            cache_files_path,
+            store_hashes,
+        );
+        i += 1;
+    }
+
+    // Lib archive task. Inputs are all the module objects, followed by all the
+    // lib objects, followed by all the assembly objects.
     {
         let mut expected_inputs: Vec<String> = Vec::new();
         for &part in info.module[eidx].iter() {
@@ -495,6 +557,13 @@ fn check_entry_tasks(
             let part_name = interner.get(part);
             expected_inputs.push(format!(
                 "{}/entry/{}/lib/{}.o",
+                build_path, entry_name, part_name
+            ));
+        }
+        for &part in info.asm[eidx].iter() {
+            let part_name = interner.get(part);
+            expected_inputs.push(format!(
+                "{}/entry/{}/asm/{}.o",
                 build_path, entry_name, part_name
             ));
         }
@@ -787,7 +856,7 @@ fn test_simple() {
         let entry_tasks: Vec<&Task> = tasks.iter().filter(|t| t.entry_index == eidx).collect();
 
         let expected_num_tasks = match entry_name {
-            "base" => 43,
+            "base" => 45,
             "io" => 39,
             "myapp" => 9,
             _ => unreachable!(),
@@ -1004,9 +1073,9 @@ fn test_asm() {
         ts,
     );
 
-    // 43 tasks for the base tree plus a compile and a store for each of its
+    // 45 tasks for the base tree plus a compile and a store for each of its
     // 6 library, test and binary object files.
-    assert_eq!(tasks.len(), 43 + 2 * 6);
+    assert_eq!(tasks.len(), 45 + 2 * 6);
 
     let build_path = cfg.build_path.to_str().unwrap();
     let fuzz_path = cfg.fuzz_path.to_str().unwrap();
@@ -1030,8 +1099,8 @@ fn test_asm() {
         &mut store_hashes,
     );
 
-    // 24 regular artifacts + 6 assembly files.
-    assert_eq!(store_hashes.len(), 24 + 6);
+    // 25 regular artifacts + 6 assembly files.
+    assert_eq!(store_hashes.len(), 25 + 6);
 
     let mut seen = std::collections::HashSet::new();
     for hash in store_hashes.iter() {
@@ -1078,7 +1147,7 @@ fn test_asm() {
         0,
         ts,
     );
-    assert_eq!(warm_tasks.len(), 24 + 6);
+    assert_eq!(warm_tasks.len(), 25 + 6);
 
     let mut num_asm_loads = 0;
     for task in warm_tasks.iter() {

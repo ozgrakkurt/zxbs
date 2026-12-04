@@ -44,6 +44,10 @@ fn hash_flags(config: &Config) -> Hash {
         bufs.push(flag.as_bytes());
     }
 
+    for flag in config.asmflags.iter() {
+        bufs.push(flag.as_bytes());
+    }
+
     for flag in config.ldflags.iter() {
         bufs.push(flag.as_bytes());
     }

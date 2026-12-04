@@ -34,6 +34,7 @@ pub struct Config {
     pub clang_format: &'static str,
     pub linker: &'static str,
     pub cxxflags: &'static [&'static str],
+    pub asmflags: &'static [&'static str],
     pub ldflags: &'static [&'static str],
     pub build_path: &'static Path,
     pub build_lock_path: &'static Path,
@@ -225,6 +226,42 @@ fn make_cxxflags(cfg: &FlagCfg) -> Vec<&'static str> {
     cxxflags
 }
 
+// Assembly sources have no modules, libc or C++ features, so they get a much
+// smaller flag set than C++ files. They still need the same target, debug info
+// and build definitions so they match the rest of the build.
+fn make_asmflags(cfg: &FlagCfg) -> Vec<&'static str> {
+    let mut asmflags = vec![
+        // Target micro architecture.
+        "-march=native",
+        // Target x86_64 linux. There is no libc or standard library.
+        "--target=x86_64-linux-none",
+        // no pie
+        "-fno-pic",
+        "-fno-pie",
+    ];
+
+    if cfg.debug_info {
+        asmflags.push("-g1");
+        asmflags.push("-gdwarf32");
+        asmflags.push("-gdwarf-5");
+        asmflags.push("-DZX_DEBUG_INFO");
+    }
+
+    if cfg.dev_mode {
+        asmflags.push("-DZX_DEV");
+    }
+
+    if cfg.fuzz {
+        asmflags.push("-DZX_FUZZ");
+    }
+
+    if cfg.fuzz_unlimited {
+        asmflags.push("-DZX_FUZZ_UNLIMITED");
+    }
+
+    asmflags
+}
+
 fn make_ldflags(cfg: &FlagCfg) -> Vec<&'static str> {
     let mut ldflags = vec![
         // The target is always x86_64 linux. Pass the emulation explicitly so
@@ -406,6 +443,7 @@ impl Config {
             fuzz_unlimited,
         };
         let cxxflags = make_cxxflags(&flag_cfg).leak();
+        let asmflags = make_asmflags(&flag_cfg).leak();
         let ldflags = make_ldflags(&flag_cfg).leak();
 
         Config {
@@ -420,6 +458,7 @@ impl Config {
             cache_path,
             src_path,
             cxxflags,
+            asmflags,
             ldflags,
             time_trace,
             fuzz_unlimited,

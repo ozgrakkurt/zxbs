@@ -63,6 +63,19 @@ fn test_default_flag_values() {
     // Debug info is on by default so the linker shouldn't strip symbols.
     assert!(!has_flag(cfg.ldflags, "-s"));
 
+    // Assembly sources use their own flag set. They get the target, position
+    // independence, debug info and build definitions, but no C++ language
+    // flags.
+    assert!(has_flag(cfg.asmflags, "--target=x86_64-linux-none"));
+    assert!(has_flag(cfg.asmflags, "-fno-pic"));
+    assert!(has_flag(cfg.asmflags, "-fno-pie"));
+    assert!(has_flag(cfg.asmflags, "-g1"));
+    assert!(has_flag(cfg.asmflags, "-DZX_DEV"));
+    assert!(has_flag(cfg.asmflags, "-DZX_DEBUG_INFO"));
+    assert!(!has_flag(cfg.asmflags, "-DZX_FUZZ"));
+    assert!(!has_flag(cfg.asmflags, "-DZX_FUZZ_UNLIMITED"));
+    assert!(!has_flag(cfg.asmflags, "-std=c++23"));
+
     // These are compile-time features. They must stay in `cxxflags` even though
     // the direct linker does not accept them on its command line.
     assert!(has_flag(cfg.cxxflags, "-fno-pic"));
@@ -139,6 +152,11 @@ fn test_negative_bool_flags() {
     assert!(has_flag(cfg.cxxflags, "-fno-unwind-tables"));
     assert!(has_flag(cfg.cxxflags, "-fno-asynchronous-unwind-tables"));
 
+    // Assembly sources don't get debug info or the dev definition either.
+    assert!(!has_flag(cfg.asmflags, "-g1"));
+    assert!(!has_flag(cfg.asmflags, "-DZX_DEBUG_INFO"));
+    assert!(!has_flag(cfg.asmflags, "-DZX_DEV"));
+
     // Without debug info frame pointers are omitted again.
     assert!(!has_flag(cfg.cxxflags, "-fno-omit-frame-pointer"));
     assert!(!has_flag(cfg.cxxflags, "-mno-omit-leaf-frame-pointer"));
@@ -164,10 +182,17 @@ fn test_fuzz_flags() {
     assert!(has_flag(cfg.cxxflags, "-DZX_FUZZ"));
     assert!(has_flag(cfg.cxxflags, "-fsanitize-coverage=trace-pc-guard"));
     assert!(!has_flag(cfg.cxxflags, "-DZX_FUZZ_UNLIMITED"));
+    assert!(has_flag(cfg.asmflags, "-DZX_FUZZ"));
+    assert!(!has_flag(cfg.asmflags, "-DZX_FUZZ_UNLIMITED"));
+    assert!(!has_flag(
+        cfg.asmflags,
+        "-fsanitize-coverage=trace-pc-guard"
+    ));
     assert!(!cfg.fuzz_unlimited);
 
     let cfg = Config::parse_config(flags(&[("--fuzz", None), ("--fuzz-unlimited", None)]));
     assert!(has_flag(cfg.cxxflags, "-DZX_FUZZ_UNLIMITED"));
+    assert!(has_flag(cfg.asmflags, "-DZX_FUZZ_UNLIMITED"));
     assert!(cfg.fuzz_unlimited);
 }
 

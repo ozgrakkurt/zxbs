@@ -16,9 +16,10 @@ fn str_member<'a, 'b>(value: nojson::RawJsonValue<'a, 'b>, name: &str) -> &'a st
 }
 
 // The chrome tracing color scheme indexes each command kind gets.
-const KIND_COLORS: [(CommandKind, &str); 10] = [
+const KIND_COLORS: [(CommandKind, &str); 11] = [
     (CommandKind::CompileModule, "thread_state_running"),
     (CommandKind::CompileToObject, "thread_state_runnable"),
+    (CommandKind::CompileAsmToObject, "rail_response"),
     (CommandKind::CompileToAssembly, "black"),
     (CommandKind::ArchiveLib, "thread_state_sleeping"),
     (CommandKind::LinkBinary, "thread_state_unknown"),

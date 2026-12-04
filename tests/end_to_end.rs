@@ -19,10 +19,10 @@ use make_folders::{make_baselib, make_iolib, make_myapp};
 mod tmp_dir;
 use tmp_dir::TempDir;
 
-// The source tree contains 3 entries with a total of 51 build artifacts that
+// The source tree contains 3 entries with a total of 52 build artifacts that
 // get stored to the cache. A fully cached rebuild produces one cache load
 // task per artifact.
-const NUM_ARTIFACTS: usize = 51;
+const NUM_ARTIFACTS: usize = 52;
 
 #[test]
 fn test_smoke() {
@@ -76,7 +76,7 @@ fn test_smoke() {
             base_hash,
             ts,
         );
-        assert_eq!(tasks.len(), 91);
+        assert_eq!(tasks.len(), 93);
 
         Build::new(None, &mut interner, tasks, Instant::now(), &thread_pool).build();
 
@@ -88,6 +88,7 @@ fn test_smoke() {
         let build_path = cfg.build_path;
 
         assert!(build_path.join("mod/base.pcm").exists());
+        assert!(build_path.join("entry/base/asm/start.o").exists());
         assert!(build_path.join("entry/base/lib/libbase.a").exists());
         assert!(build_path.join("entry/io/lib/libio.a").exists());
         assert!(build_path.join("entry/myapp/lib/libmyapp.a").exists());
@@ -268,9 +269,9 @@ fn test_asm_output() {
             ts,
         );
 
-        // 37 normal tasks plus a compile and a store for each of the 6
-        // assembly files.
-        assert_eq!(tasks.len(), 37 + 2 * objects.len());
+        // 39 normal tasks plus a compile and a store for each of the 6
+        // emitted assembly files.
+        assert_eq!(tasks.len(), 39 + 2 * objects.len());
 
         Build::new(None, &mut interner, tasks, Instant::now(), &thread_pool).build();
 
@@ -325,8 +326,8 @@ fn test_asm_output() {
             ts,
         );
 
-        // 21 regular artifacts + 6 assembly files.
-        assert_eq!(tasks.len(), 21 + objects.len());
+        // 22 regular artifacts + 6 assembly files.
+        assert_eq!(tasks.len(), 22 + objects.len());
         assert!(
             tasks
                 .iter()

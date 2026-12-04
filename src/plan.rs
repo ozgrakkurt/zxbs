@@ -7,8 +7,8 @@
 use crate::build::Task;
 use crate::cache::CacheState;
 use crate::command::{
-    ArchiveLib, CacheLoad, CacheStore, Command, CompileModule, CompileToAssembly, CompileToObject,
-    LinkBinary, RunBinary, RunTest,
+    ArchiveLib, CacheLoad, CacheStore, Command, CompileAsmToObject, CompileModule,
+    CompileToAssembly, CompileToObject, LinkBinary, RunBinary, RunTest,
 };
 use crate::config::{Config, Subcommand};
 use crate::hash::{Hash, HashSet, UnorderedHashCombiner, hash_bytes, mix_hashes};
@@ -349,8 +349,10 @@ fn plan_lib_build(
 
     let mod_parts = &info.module[entry_index];
 
-    let mut obj_path_indices: Vec<Str> = Vec::with_capacity(parts.len() + mod_parts.len());
-    let mut obj_paths: Vec<&'static str> = Vec::with_capacity(parts.len() + mod_parts.len());
+    let asm_parts = &info.asm[entry_index];
+    let num_archive_objects = parts.len() + mod_parts.len() + asm_parts.len();
+    let mut obj_path_indices: Vec<Str> = Vec::with_capacity(num_archive_objects);
+    let mut obj_paths: Vec<&'static str> = Vec::with_capacity(num_archive_objects);
 
     for &mod_part_name_idx in mod_parts.iter() {
         let part_name = interner.get(mod_part_name_idx);
@@ -439,6 +441,72 @@ fn plan_lib_build(
             asm_hashes[part_idx],
             timestamp,
         );
+    }
+
+    // Assembly objects are archived with the library objects.
+    let asm_src_path = config.src_path.join(entry_name).join("asm");
+    let asm_build_path = config.build_path.join("entry").join(entry_name).join("asm");
+    let asm_object_hashes = &deep_hashes.asm_object[entry_index];
+
+    for (asm_idx, &asm_name_idx) in asm_parts.iter().enumerate() {
+        let asm_name = interner.get(asm_name_idx);
+        let s_path = asm_src_path.join(format!("{}.s", asm_name));
+        let s_path = interner.insert(s_path.to_str().unwrap());
+        let s_path = interner.get(s_path);
+
+        let obj_path = asm_build_path.join(format!("{}.o", asm_name));
+        let obj_path_index = interner.insert(obj_path.to_str().unwrap());
+        let obj_path = interner.get(obj_path_index);
+
+        obj_path_indices.push(obj_path_index);
+        obj_paths.push(obj_path);
+
+        let obj_hash = asm_object_hashes[asm_idx];
+
+        let input_indices = Vec::new();
+        let output_indices = vec![obj_path_index];
+        if let Some(obj_output_hash) = cache_state.item(obj_hash, timestamp) {
+            tasks.push(Task {
+                entry_name: entry_name_idx,
+                part_name: asm_name_idx,
+                inputs: input_indices,
+                outputs: output_indices,
+                command: Some(Command::CacheLoad(CacheLoad {
+                    cache_files_path,
+                    output_path: obj_path,
+                    deep_hash: obj_hash,
+                    expected_hash: obj_output_hash,
+                })),
+                entry_index,
+            });
+        } else {
+            tasks.push(Task {
+                entry_name: entry_name_idx,
+                part_name: asm_name_idx,
+                inputs: input_indices,
+                outputs: output_indices,
+                command: Some(Command::CompileAsmToObject(CompileAsmToObject {
+                    cxx: config.cxx,
+                    asmflags: config.asmflags,
+                    input: s_path,
+                    output: obj_path,
+                })),
+                entry_index,
+            });
+
+            tasks.push(Task {
+                entry_name: entry_name_idx,
+                part_name: asm_name_idx,
+                inputs: vec![obj_path_index],
+                outputs: Vec::new(),
+                command: Some(Command::CacheStore(CacheStore {
+                    cache_files_path,
+                    file_path: obj_path,
+                    deep_hash: obj_hash,
+                })),
+                entry_index,
+            });
+        }
     }
 
     let lib_output_path = build_path.join(format!("lib{}.a", entry_name));
@@ -932,6 +1000,7 @@ pub struct DeepHashes {
     pub module_pcm: Vec<Vec<Hash>>,
     pub module_object: Vec<Vec<Hash>>,
     pub lib_object: Vec<Vec<Hash>>,
+    pub asm_object: Vec<Vec<Hash>>,
     pub lib_asm: Vec<Vec<Hash>>,
     pub bin_object: Vec<Vec<Hash>>,
     pub bin_asm: Vec<Vec<Hash>>,
@@ -950,6 +1019,7 @@ impl DeepHashes {
             module_pcm: vec![Vec::new(); len],
             module_object: vec![Vec::new(); len],
             lib_object: vec![Vec::new(); len],
+            asm_object: vec![Vec::new(); len],
             lib_asm: vec![Vec::new(); len],
             bin_object: vec![Vec::new(); len],
             bin_asm: vec![Vec::new(); len],
@@ -1175,6 +1245,29 @@ fn construct_entry_deep_hash(
     }
     out.lib_object[entry_idx] = lib_hashes;
     out.lib_asm[entry_idx] = lib_asm_hashes;
+
+    // Assembler sources are part of the entry's static library like the lib
+    // objects. Their objects depend only on the source file and the build
+    // configuration, not on the module interfaces.
+    let mut asm_hashes = Vec::with_capacity(info.asm[entry_idx].len());
+    for &asm_part_name in info.asm[entry_idx].iter() {
+        let path = config
+            .src_path
+            .join(entry_name)
+            .join("asm")
+            .join(format!("{}.s", interner.get(asm_part_name)));
+        let path = interner.insert(path.to_str().unwrap());
+        let basic_hash = *info.basic_hash.get(&path).unwrap();
+
+        let obj_hash = mix_hashes(
+            mix_hashes(base_hash, basic_hash),
+            hash_bytes(b"assembly source object"),
+        );
+        asm_hashes.push(obj_hash);
+
+        hash_combiner.add(obj_hash);
+    }
+    out.asm_object[entry_idx] = asm_hashes;
 
     // save entry lib archive hash
     let entry_lib_hash = hash_combiner.combine();
