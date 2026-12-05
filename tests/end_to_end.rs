@@ -82,6 +82,7 @@ fn test_smoke() {
             &mut cache_state,
             base_hash,
             ts,
+            std::process::id(),
             copy_pool(),
         );
         assert_eq!(tasks.len(), 93);
@@ -149,6 +150,7 @@ fn test_smoke() {
             &mut cache_state,
             base_hash,
             ts,
+            std::process::id(),
             copy_pool(),
         );
 
@@ -278,6 +280,7 @@ fn test_asm_output() {
             &mut cache_state,
             base_hash,
             ts,
+            std::process::id(),
             copy_pool(),
         );
 
@@ -337,6 +340,7 @@ fn test_asm_output() {
             &mut cache_state,
             base_hash,
             ts,
+            std::process::id(),
             copy_pool(),
         );
 

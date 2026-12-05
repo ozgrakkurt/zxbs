@@ -44,6 +44,7 @@ fn copy_pool() -> &'static CopyPool {
 // (93 - 41 non-store commands).
 const NUM_TASKS: usize = 93;
 const NUM_STORED_ARTIFACTS: usize = 52;
+const PARENT_PID: u32 = 1234;
 
 fn make_config(folder: &str) -> &'static Config {
     make_config_with_extra_flags(folder, &[])
@@ -161,6 +162,7 @@ fn run_plan_with_subcommand(subcommand: Subcommand) {
         &mut cache_state,
         0,
         ts,
+        PARENT_PID,
         copy_pool(),
     );
 }
@@ -209,6 +211,7 @@ fn test_empty() {
         &mut cache_state,
         0,
         ts,
+        PARENT_PID,
         copy_pool(),
     );
 
@@ -390,6 +393,7 @@ fn check_run_test_task(
     match &task.command {
         Some(Command::RunTest(rt)) => {
             assert_eq!(rt.path, exe_path);
+            assert_eq!(rt.parent_pid, PARENT_PID);
             assert_eq!(rt.stamp_path, stamp_path);
             assert_eq!(rt.fuzz_path, test_fuzz_path);
             assert_ne!(rt.stamp_hash, 0);
@@ -849,6 +853,7 @@ fn test_simple() {
         &mut cache_state,
         0,
         ts,
+        PARENT_PID,
         copy_pool(),
     );
 
@@ -875,6 +880,7 @@ fn test_simple() {
             &mut cache_state,
             0,
             ts,
+            PARENT_PID,
             copy_pool(),
         );
         assert_eq!(
@@ -960,6 +966,7 @@ fn test_simple() {
             &mut cache_state,
             0,
             ts,
+            PARENT_PID,
             copy_pool(),
         );
 
@@ -997,6 +1004,7 @@ fn test_simple() {
             &mut cache_state,
             0,
             ts,
+            PARENT_PID,
             copy_pool(),
         );
 
@@ -1013,6 +1021,7 @@ fn test_simple() {
                     rb.path,
                     format!("{}/entry/base/bin/memcpy_bench", build_path),
                 );
+                assert_eq!(rb.parent_pid, PARENT_PID);
                 assert_eq!(rb.args.to_vec(), vec!["--some-arg"]);
             }
             _ => unreachable!(),
@@ -1041,6 +1050,7 @@ fn test_simple() {
             &mut cache_state,
             0,
             ts,
+            PARENT_PID,
             copy_pool(),
         );
 
@@ -1126,6 +1136,7 @@ fn test_asm() {
         &mut cache_state,
         0,
         ts,
+        PARENT_PID,
         copy_pool(),
     );
 
@@ -1202,6 +1213,7 @@ fn test_asm() {
         &mut warm_state,
         0,
         ts,
+        PARENT_PID,
         copy_pool(),
     );
     assert_eq!(warm_tasks.len(), 25 + 6);
@@ -1269,6 +1281,7 @@ fn check_tree(
         &mut cache_state,
         0,
         ts,
+        PARENT_PID,
         copy_pool(),
     );
 
@@ -1449,6 +1462,7 @@ fn test_cache_state() {
         &mut cache_state,
         0,
         ts,
+        PARENT_PID,
         copy_pool(),
     );
     assert_eq!(cold_tasks.len(), NUM_TASKS);
@@ -1493,6 +1507,7 @@ fn test_cache_state() {
             &mut warm_state,
             0,
             ts,
+            PARENT_PID,
             copy_pool(),
         );
 
@@ -1574,6 +1589,7 @@ fn test_cache_state() {
             &mut partial_state,
             0,
             ts,
+            PARENT_PID,
             copy_pool(),
         );
 
@@ -1691,6 +1707,7 @@ fn test_partial_cache_pcm_dependencies() {
             &mut cache_state,
             0,
             ts,
+            PARENT_PID,
             copy_pool(),
         );
         let artifacts = tasks
@@ -1764,6 +1781,7 @@ fn test_partial_cache_pcm_dependencies() {
         &mut cache_state,
         0,
         ts,
+        PARENT_PID,
         copy_pool(),
     );
 
@@ -1844,6 +1862,7 @@ fn test_partial_cache_object_dependencies() {
             &mut cache_state,
             0,
             ts,
+            PARENT_PID,
             copy_pool(),
         );
         let artifacts = tasks
@@ -1908,6 +1927,7 @@ fn test_partial_cache_object_dependencies() {
         &mut cache_state,
         0,
         ts,
+        PARENT_PID,
         copy_pool(),
     );
 
@@ -2166,6 +2186,7 @@ fn test_builds_test_named_stamp() {
             &mut cache_state,
             0,
             ts,
+            PARENT_PID,
             copy_pool(),
         );
 
@@ -2213,6 +2234,7 @@ fn test_builds_test_named_stamp() {
             &mut cache_state,
             0,
             ts,
+            PARENT_PID,
             copy_pool(),
         );
 

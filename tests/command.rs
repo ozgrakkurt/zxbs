@@ -100,6 +100,7 @@ fn make_commands() -> Vec<(Command, CommandKind, &'static str)> {
         (
             Command::RunBinary(RunBinary {
                 path: "bin",
+                parent_pid: 1234,
                 args: &["--flag"],
             }),
             CommandKind::RunBinary,
@@ -108,6 +109,7 @@ fn make_commands() -> Vec<(Command, CommandKind, &'static str)> {
         (
             Command::RunTest(RunTest {
                 path: "test_bin",
+                parent_pid: 1234,
                 stamp_hash: 7,
                 stamp_path: "@stamp@",
                 fuzz_path: "fuzz",
@@ -154,19 +156,21 @@ fn test_command_kind_and_print() {
     }
 }
 
-// `RunTest` passes the per-test fuzz directory to the child process through
-// the `ZX_FUZZ_PATH` environment variable.
+// `RunTest` passes the per-test fuzz directory and the zxbs PID to the child
+// process through the `ZX_FUZZ_PATH` and `ZX_PARENT_PID` environment variables.
 #[test]
-fn test_run_test_sets_fuzz_path_env() {
+fn test_run_test_sets_env() {
     let folder = TempDir::new();
-    let script = folder.join("write-fuzz-path.sh");
-    let output = folder.join("fuzz-path.txt");
+    let script = folder.join("write-env.sh");
+    let fuzz_output = folder.join("fuzz-path.txt");
+    let parent_output = folder.join("parent-pid.txt");
 
     std::fs::write(
         &script,
         format!(
-            "#!/bin/sh\nprintf '%s' \"$ZX_FUZZ_PATH\" > '{}'\n",
-            output.display()
+            "#!/bin/sh\nprintf '%s' \"$ZX_FUZZ_PATH\" > '{}'\nprintf '%s' \"$ZX_PARENT_PID\" > '{}'\n",
+            fuzz_output.display(),
+            parent_output.display(),
         ),
     )
     .unwrap();
@@ -180,9 +184,11 @@ fn test_run_test_sets_fuzz_path_env() {
     let stamp_path = folder.join("stamp");
 
     let stamp_hash: Hash = 7;
+    let parent_pid: u32 = 1234;
 
     RunTest {
         path: static_str(&script),
+        parent_pid,
         stamp_hash,
         stamp_path: static_str(&stamp_path),
         fuzz_path: static_str(&fuzz_path),
@@ -190,12 +196,41 @@ fn test_run_test_sets_fuzz_path_env() {
     .run();
 
     assert_eq!(
-        std::fs::read_to_string(&output).unwrap(),
+        std::fs::read_to_string(&fuzz_output).unwrap(),
         fuzz_path.to_str().unwrap()
+    );
+    assert_eq!(
+        std::fs::read_to_string(&parent_output).unwrap(),
+        parent_pid.to_string()
     );
     assert_eq!(
         std::fs::read(&stamp_path).unwrap(),
         stamp_hash.to_le_bytes()
+    );
+}
+
+// `RunBinary` also exposes the zxbs PID to the child process.
+#[test]
+fn test_run_binary_sets_parent_pid_env() {
+    let folder = TempDir::new();
+    let output = folder.join("parent-pid.txt");
+
+    let script = format!("printf '%s' \"$ZX_PARENT_PID\" > '{}'", output.display());
+    let script: &'static str = Box::leak(script.into_boxed_str());
+    let args: &'static [&'static str] = Box::leak(vec!["-c", script].into_boxed_slice());
+
+    let parent_pid: u32 = 1234;
+
+    RunBinary {
+        path: "/bin/sh",
+        parent_pid,
+        args,
+    }
+    .run();
+
+    assert_eq!(
+        std::fs::read_to_string(&output).unwrap(),
+        parent_pid.to_string()
     );
 }
 

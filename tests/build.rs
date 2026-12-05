@@ -137,6 +137,7 @@ fn duplicate_outputs_are_rejected() {
         outputs: vec![a],
         command: Some(Command::RunBinary(command::RunBinary {
             path: "true",
+            parent_pid: 0,
             args: &[],
         })),
         entry_index: 0,

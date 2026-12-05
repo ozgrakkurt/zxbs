@@ -424,9 +424,10 @@ impl LinkBinary {
 }
 
 // Run a test and create the stamp file if the test succeeds.
-// Also passes the $ZX_FUZZ_PATH env variable to the test binary while running it.
+// Also passes the $ZX_FUZZ_PATH and $ZX_PARENT_PID env variables to the test binary while running it.
 pub struct RunTest {
     pub path: &'static str,
+    pub parent_pid: u32,
     pub stamp_hash: Hash,
     pub stamp_path: &'static str,
     pub fuzz_path: &'static str,
@@ -445,6 +446,7 @@ impl RunTest {
     pub fn run(&self) {
         let output = match std::process::Command::new(self.path)
             .env("ZX_FUZZ_PATH", self.fuzz_path)
+            .env("ZX_PARENT_PID", self.parent_pid.to_string())
             .output()
         {
             Ok(out) => out,
@@ -482,8 +484,11 @@ impl RunTest {
 //
 // We want this behavior because the binary might be a long running benchmark or just some long running program
 // like a web server or a simulation test.
+//
+// The binary gets the zxbs process id in $ZX_PARENT_PID.
 pub struct RunBinary {
     pub path: &'static str,
+    pub parent_pid: u32,
     pub args: &'static [&'static str],
 }
 
@@ -499,6 +504,7 @@ impl RunBinary {
 
     pub fn run(&self) {
         let output = match std::process::Command::new(self.path)
+            .env("ZX_PARENT_PID", self.parent_pid.to_string())
             .stderr(std::process::Stdio::inherit())
             .stdout(std::process::Stdio::inherit())
             .stdin(std::process::Stdio::inherit())

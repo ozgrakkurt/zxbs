@@ -597,6 +597,7 @@ fn plan_bin_build(
     }: Params,
     lib_paths: &'static [&'static str],
     lib_path_indices: &[Str],
+    parent_pid: u32,
 ) {
     // depend on self lib (.a)
     // compile cc to .o
@@ -766,6 +767,7 @@ fn plan_bin_build(
                 outputs: output_indices,
                 command: Some(Command::RunBinary(RunBinary {
                     path: exe_path,
+                    parent_pid,
                     args,
                 })),
                 entry_index,
@@ -789,6 +791,7 @@ fn plan_test_build(
     }: Params,
     lib_paths: &'static [&'static str],
     lib_path_indices: &[Str],
+    parent_pid: u32,
 ) {
     // depend on self lib (.a)
     // compile cc to .o
@@ -989,6 +992,7 @@ fn plan_test_build(
                     outputs: output_indices,
                     command: Some(Command::RunTest(RunTest {
                         path: exe_path,
+                        parent_pid,
                         stamp_hash,
                         stamp_path,
                         fuzz_path,
@@ -1552,6 +1556,7 @@ pub fn plan(
     cache_state: &mut CacheState,
     base_hash: Hash,
     timestamp: u64,
+    parent_pid: u32,
     copy_pool: &'static CopyPool,
 ) -> Vec<Task> {
     assert_eq!(info.name.len(), info.mod_dep_matrix.len());
@@ -1595,8 +1600,18 @@ pub fn plan(
         plan_module_build(params.reborrow());
         plan_lib_build(params.reborrow());
 
-        plan_test_build(params.reborrow(), lib_path_list, &lib_path_indices);
-        plan_bin_build(params.reborrow(), lib_path_list, &lib_path_indices);
+        plan_test_build(
+            params.reborrow(),
+            lib_path_list,
+            &lib_path_indices,
+            parent_pid,
+        );
+        plan_bin_build(
+            params.reborrow(),
+            lib_path_list,
+            &lib_path_indices,
+            parent_pid,
+        );
     }
 
     tasks

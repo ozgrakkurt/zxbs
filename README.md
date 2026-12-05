@@ -196,6 +196,8 @@ If a specific `<entry>:<test>` is passed when using the `test` command, then onl
 
 Tests are expected to be regular binary files, the build system checks if the executable returns status code `0` to decide if a test succeeded.
 
+Tests run with the `ZX_PARENT_PID` environment variable set to the process ID of the `zxbs` process.
+
 Successful tests are cached. So tests are expected to always be deterministic. Meaning they should always produce the same result.
 
 If a test fails, the build system will log the `STDERR` of the test executable into its own `STDERR`.
@@ -230,6 +232,8 @@ made so we have a convenient way of running all fuzz tests at once and still hav
 ## Binaries
 
 Binaries are run using the `run` subcommand as explained in the `CLI` section.
+
+Binaries run with the `ZX_PARENT_PID` environment variable set to the process ID of the `zxbs` process.
 
 ## No Libc
 

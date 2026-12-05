@@ -14,6 +14,9 @@ fn make_duration(start: &Instant) -> u64 {
 }
 
 fn run() {
+    // Passed to tests and binaries as ZX_PARENT_PID.
+    let parent_pid = std::process::id();
+
     // Parse the command line arguments to construct the config and the subcommand.
     let (config, subcommand) = config::Config::parse_cli();
 
@@ -130,6 +133,7 @@ fn run() {
         &mut cache_state,
         base_hash,
         start_timestamp,
+        parent_pid,
         copy_pool,
     );
     top_level_timings.insert("Plan".to_owned(), (plan_start, make_duration(&t0)));
