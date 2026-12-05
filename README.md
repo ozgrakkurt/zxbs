@@ -246,8 +246,7 @@ a `memmove` implementation.
 
 An entry may have an `asm` folder containing `.s` files. Each file is compiled with the configured `--cxx` driver using assembly-specific flags and
 the resulting object file is archived into the entry's static library. The build system definitions (`ZX_DEV`, `ZX_DEBUG_INFO`, `ZX_FUZZ` and
-`ZX_FUZZ_UNLIMITED`) are passed to assembly compilation too. The assembly source is passed directly to the driver, so it is plain assembly and cannot
-import modules.
+`ZX_FUZZ_UNLIMITED`) are passed to assembly compilation too.
 
 ## Assembly Output
 
