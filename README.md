@@ -10,7 +10,7 @@ This is a build system for C++ projects that:
 ## Features
 
 - Fast, parallel and pipelined build.
-- Content-hash based caching for build artifacts and regular test run results.
+- Content-hash based caching for build artifacts and test run results.
 - Built-in source code formatting using clang-format.
 - Build time profiling.
 
@@ -93,7 +93,7 @@ Available flags are:
 
 Available subcommands are:
 - `run <entry_name:binary_name> [target_arg]*` -> Builds everything and runs the indicated binary target. The [target_arg]* list is passed through to the binary that is being run.
-- `test` -> Builds everything and runs all regular tests. Fuzz targets are built too, and are run as well when `--fuzz` is enabled.
+- `test` -> Builds everything and runs all tests. Fuzz targets are built too, and are run as well when `--fuzz` is enabled.
 - `build` -> Just builds everything.
 - `fmt` -> Formats all of the source files using clang-format.
 - `clean` -> Deletes the build folder. This includes all build artifacts, the cache and fuzz files.
@@ -196,13 +196,13 @@ Both `.cc` and `.cppm` files are allowed to import direct dependencies of `A` us
 
 ## Tests
 
-The `test` subcommand runs all regular tests. With `--fuzz` it also runs all fuzz targets.
+The `test` subcommand runs all tests. With `--fuzz` it also runs all fuzz targets.
 
 Tests are expected to be regular binary files, the build system checks if the executable returns status code `0` to decide if a test succeeded.
 
 Tests run with the `ZX_TEST=1` and `ZX_PARENT_PID` environment variables set. `ZX_PARENT_PID` is the process ID of the `zxbs` process.
 
-Successful regular tests are cached. So regular tests are expected to always be deterministic. Meaning they should always produce the same result.
+Successful tests are cached. So tests are expected to always be deterministic. Meaning they should always produce the same result.
 
 If a test fails, the build system will log the `STDERR` of the test executable into its own `STDERR`.
 
@@ -288,7 +288,7 @@ This profiling is essential for keeping the build times of the C++ project low. 
 
 ## Caching
 
-All build artifacts and successful regular test results are cached. Fuzz test runs are not cached. The caching system is purely content-hash based so changing a file back to an old state
+All build artifacts and successful test results are cached. Fuzz test runs are not cached. The caching system is purely content-hash based so changing a file back to an old state
 won't cause recompilations if that file was already compiled in that state before.
 
 Cache is stored in the build directory and is cleaned when `zxbs clean` command is run. It has a size limit so unused files will be removed over time.
