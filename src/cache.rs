@@ -3,7 +3,7 @@ use std::io::ErrorKind as IoErrorKind;
 use std::mem::size_of;
 use std::path::Path;
 
-use crate::common::make_tmp_path;
+use crate::common::{assert_not_symlink, make_tmp_path};
 use crate::hash::{Hash, hash_bytes};
 use crate::thread_pool::{JoinSet, ThreadPool};
 
@@ -226,6 +226,10 @@ pub fn serialize_wal_file(entry: &WalEntry, out: &mut Vec<u8>) {
 }
 
 pub fn write_wal_file(cache_path: &Path, deep_hash: Hash, output_hash: Hash, output_size: u32) {
+    assert_not_symlink(cache_path);
+    let wal_path = cache_path.join("wal");
+    assert_not_symlink(&wal_path);
+
     let mut out = Vec::new();
     serialize_wal_file(
         &WalEntry {
@@ -237,6 +241,7 @@ pub fn write_wal_file(cache_path: &Path, deep_hash: Hash, output_hash: Hash, out
     );
 
     let out_path = cache_path.join("wal").join(format!("{:x}", deep_hash));
+    assert_not_symlink(&out_path);
 
     std::fs::write(&out_path, out.as_slice()).unwrap();
 }
@@ -280,6 +285,8 @@ fn load_wal(
     timestamp: u64,
     entries: &mut BTreeMap<Hash, CacheEntry>,
 ) {
+    assert_not_symlink(wal_path);
+
     let dir = match std::fs::read_dir(wal_path) {
         Ok(d) => d,
         Err(e) => {
@@ -292,14 +299,16 @@ fn load_wal(
 
     for entry in dir {
         let entry = entry.unwrap();
+        let wal_file_path = entry.path();
+        assert_not_symlink(&wal_file_path);
         assert!(entry.file_type().unwrap().is_file());
 
         let file_name = entry.file_name();
         let name = file_name.to_str().unwrap();
         let deep_hash = Hash::from_str_radix(name, 16).unwrap();
 
-        let wal_file_path = entry.path();
         let cached_file_path = cache_path.join(name);
+        assert_not_symlink(&cached_file_path);
 
         join_set.spawn(thread_pool, move || {
             let contents = std::fs::read(&wal_file_path).unwrap();
@@ -351,7 +360,10 @@ fn load_wal(
 // - Load and validate wal files.
 // - Merge state_file with state coming from wal files.
 pub fn load(cache_path: &Path, thread_pool: &ThreadPool, timestamp: u64) -> CacheState {
+    assert_not_symlink(cache_path);
+
     let wal_path = cache_path.join("wal");
+    assert_not_symlink(&wal_path);
 
     if !std::fs::exists(cache_path).unwrap() {
         std::fs::create_dir_all(cache_path).unwrap();
@@ -365,6 +377,7 @@ pub fn load(cache_path: &Path, thread_pool: &ThreadPool, timestamp: u64) -> Cach
     }
 
     let state_file_path = cache_path.join("cache_state");
+    assert_not_symlink(&state_file_path);
 
     let mut entries: BTreeMap<Hash, CacheEntry> = match std::fs::read(&state_file_path) {
         Ok(v) => deserialize_state_file(&v),
@@ -399,6 +412,7 @@ fn merge_new_entries(
 
     for &deep_hash in state.new_entries.iter() {
         let cached_file_path = cache_path.join(format!("{:x}", deep_hash));
+        assert_not_symlink(&cached_file_path);
 
         join_set.spawn(thread_pool, move || {
             let content = std::fs::read(&cached_file_path).unwrap();
@@ -466,6 +480,7 @@ pub fn prune_state(max_cache_size: u64, entries: &mut BTreeMap<Hash, CacheEntry>
 
 fn write_state_file(cache_path: &Path, entries: &BTreeMap<Hash, CacheEntry>) {
     let state_file_path = cache_path.join("cache_state");
+    assert_not_symlink(&state_file_path);
 
     let mut out = Vec::new();
     serialize_state_file(entries, &mut out);
@@ -481,6 +496,8 @@ fn write_state_file(cache_path: &Path, entries: &BTreeMap<Hash, CacheEntry>) {
 // `finish` calls this after writing the state file. It is public so tests and
 // fuzz targets can exercise the filesystem cleanup on its own.
 pub fn cleanup(cache_path: &Path, thread_pool: &ThreadPool, entries: &BTreeMap<Hash, CacheEntry>) {
+    assert_not_symlink(cache_path);
+
     let mut join_set: JoinSet<()> = JoinSet::new();
 
     let dir = std::fs::read_dir(cache_path).unwrap();
@@ -492,6 +509,7 @@ pub fn cleanup(cache_path: &Path, thread_pool: &ThreadPool, entries: &BTreeMap<H
         let name = entry.file_name();
         let name = name.to_str().unwrap();
         let path = entry.path();
+        assert_not_symlink(&path);
 
         if file_type.is_file() {
             // The state file is not a cached artifact. The state temp (if any)
@@ -535,6 +553,7 @@ pub fn cleanup(cache_path: &Path, thread_pool: &ThreadPool, entries: &BTreeMap<H
             for wal_entry in wal_dir {
                 let wal_entry = wal_entry.unwrap();
                 let wal_file_path = wal_entry.path();
+                assert_not_symlink(&wal_file_path);
                 let wal_file_type = wal_entry.file_type().unwrap();
 
                 assert!(

@@ -57,7 +57,7 @@ fn parse_bool_arg(args: &mut HashMap<String, Option<String>>, name: &str, defaul
         Some(v) => {
             assert_eq!(
                 v, None,
-                "expected bool flag `{}`` to not have `--flag=<value>` form",
+                "expected bool flag `{}` to not have `--flag=<value>` form",
                 name,
             );
             assert!(

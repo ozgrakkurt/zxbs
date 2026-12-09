@@ -1,6 +1,7 @@
 use std::io::ErrorKind as IoErrorKind;
 use std::path::{Path, PathBuf};
 
+use crate::common::assert_not_symlink;
 use crate::config::Config;
 use crate::interner::Interner;
 use crate::scan::BuildInfo;
@@ -10,12 +11,15 @@ use crate::thread_pool::{JoinSet, ThreadPool};
 //
 // Returns (paths of directories, paths of files)
 pub fn list_dir(dir: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    assert_not_symlink(dir);
+
     let mut files = Vec::new();
     let mut dirs = Vec::new();
 
     for entry in std::fs::read_dir(dir).unwrap() {
         let entry = entry.unwrap();
         let path = entry.path();
+        assert_not_symlink(&path);
         let file_type = entry.file_type().unwrap();
 
         if file_type.is_dir() {
@@ -36,6 +40,8 @@ pub fn list_dir(dir: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
 // Removes `root` and everything inside it. This is similar to
 // `std::fs::remove_dir_all`, except that the files are unlinked in parallel.
 pub fn remove_dir_all(root: &Path, thread_pool: &ThreadPool) {
+    assert_not_symlink(root);
+
     if !std::fs::exists(root).unwrap() {
         return;
     }
@@ -91,6 +97,8 @@ pub fn remove_dir_all(root: &Path, thread_pool: &ThreadPool) {
 }
 
 pub fn create_dir_if_not_exists(path: &Path) {
+    assert_not_symlink(path);
+
     if let Err(e) = std::fs::create_dir(path) {
         if e.kind() != IoErrorKind::AlreadyExists {
             panic!(
@@ -113,6 +121,7 @@ pub fn create_build_directories(
     interner: &Interner,
     thread_pool: &ThreadPool,
 ) {
+    assert_not_symlink(config.build_path);
     std::fs::create_dir_all(config.build_path).unwrap();
 
     let mut join_set: JoinSet<()> = JoinSet::new();

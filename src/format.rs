@@ -1,7 +1,7 @@
 use std::io::ErrorKind as IoErrorKind;
 use std::path::Path;
 
-use crate::common::{check_name, try_parse_file_name};
+use crate::common::{assert_not_symlink, check_name, try_parse_file_name};
 use crate::thread_pool::{JoinSet, ThreadPool};
 
 fn format_file(clang_format: &str, path: &str) {
@@ -36,6 +36,8 @@ fn format_file(clang_format: &str, path: &str) {
 }
 
 fn scan_subfolder(extension: &str, folder_path: &Path) -> Vec<String> {
+    assert_not_symlink(folder_path);
+
     let dir = match std::fs::read_dir(folder_path) {
         Ok(dir) => dir,
         Err(e) => {
@@ -56,8 +58,9 @@ fn scan_subfolder(extension: &str, folder_path: &Path) -> Vec<String> {
     for entry in dir {
         let entry = entry.unwrap();
 
-        let file_type = entry.file_type().unwrap();
         let file_path = entry.path();
+        assert_not_symlink(&file_path);
+        let file_type = entry.file_type().unwrap();
         let file_name = entry.file_name();
         let file_name = file_name.to_str().unwrap();
 
@@ -87,6 +90,8 @@ fn scan_subfolder(extension: &str, folder_path: &Path) -> Vec<String> {
 }
 
 pub fn format(thread_pool: &ThreadPool, clang_format: &'static str, src_path: &Path) {
+    assert_not_symlink(src_path);
+
     let mut scan_subfolder_join_set: JoinSet<Vec<String>> = JoinSet::new();
 
     let dir = std::fs::read_dir(src_path).unwrap();
@@ -96,6 +101,7 @@ pub fn format(thread_pool: &ThreadPool, clang_format: &'static str, src_path: &P
 
         let file_type = entry.file_type().unwrap();
         let path = entry.path();
+        assert_not_symlink(&path);
 
         if !file_type.is_dir() {
             panic!(

@@ -1493,6 +1493,11 @@ fn construct_entry_deep_hash(
     }
     out.asm_object[entry_idx] = asm_hashes;
 
+    // Keep the archive hash in its own domain. Without this marker an entry
+    // with no lib/asm sources would have entry_lib_archive == entry_pcm,
+    // because the "entry pcm" marker is still part of the same set.
+    hash_combiner.add(hash_bytes(b"entry lib archive"));
+
     // save entry lib archive hash
     let entry_lib_hash = hash_combiner.combine();
     out.entry_lib_archive[entry_idx] = entry_lib_hash;
@@ -1525,6 +1530,9 @@ fn construct_entry_deep_hash(
         }
     }
 
+    // Separate the link base hash from the archive and module hashes it was
+    // derived from.
+    hash_combiner.add(hash_bytes(b"link base"));
     let link_base_hash = hash_combiner.combine();
 
     // test
@@ -1781,6 +1789,7 @@ pub fn plan(
     assert_eq!(info.name.len(), info.mod_dep_matrix.len());
     assert_eq!(info.name.len(), info.module.len());
     assert_eq!(info.name.len(), info.lib.len());
+    assert_eq!(info.name.len(), info.asm.len());
     assert_eq!(info.name.len(), info.bin.len());
     assert_eq!(info.name.len(), info.test.len());
     assert_eq!(info.name.len(), info.fuzz.len());

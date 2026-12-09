@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use crate::cache::write_wal_file as write_cache_wal_file;
-use crate::common::make_tmp_path;
+use crate::common::{assert_not_symlink, make_tmp_path};
 use crate::copy_pool::{CopyPool, CopyTask};
 use crate::hash::{Hash, hash_bytes};
 use crate::interner::Str;
@@ -475,6 +475,7 @@ impl RunTest {
             eprintln!("STDOUT of {}:\n{}", self.print(), stdout.as_str());
         }
 
+        assert_not_symlink(Path::new(self.stamp_path));
         std::fs::write(self.stamp_path, self.stamp_hash.to_le_bytes()).unwrap()
     }
 }
@@ -641,6 +642,8 @@ impl CacheLoad {
 
     pub fn run(&self) {
         let cache_path = format!("{}/{:x}", self.cache_files_path, self.deep_hash);
+        assert_not_symlink(Path::new(&cache_path));
+        assert_not_symlink(Path::new(self.output_path));
         let data = std::fs::read(&cache_path).unwrap();
         let hash = hash_bytes(&data);
         assert!(hash == self.expected_hash);
@@ -686,10 +689,12 @@ impl CacheStore {
     }
 
     pub fn run(&self) {
+        assert_not_symlink(Path::new(self.file_path));
         let data = std::fs::read(self.file_path).unwrap();
         let output_hash = hash_bytes(&data);
 
         let cache_path = format!("{}/{:x}", self.cache_files_path, self.deep_hash);
+        assert_not_symlink(Path::new(&cache_path));
 
         // It is crucial to copy (not rewrite) the file so it keeps the same
         // permissions; it may be an executable.

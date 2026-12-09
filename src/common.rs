@@ -1,3 +1,41 @@
+use std::io::ErrorKind as IoErrorKind;
+use std::path::Path;
+
+// Symlinks are not supported by the build system. This is used before directory
+// traversal and destructive operations so a symlinked path can never redirect a
+// delete or a write outside the build tree.
+pub fn try_assert_not_symlink(path: &Path) -> Result<(), String> {
+    // Normalize away a trailing separator or `.`; `symlink_metadata` follows a
+    // symlink when the path has a trailing slash, which would hide the very
+    // symlink we are trying to reject.
+    let path = path.components().as_path();
+
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) => {
+            if metadata.file_type().is_symlink() {
+                Err(format!(
+                    "Symlinks are not supported: `{}` is a symlink.",
+                    path.display()
+                ))
+            } else {
+                Ok(())
+            }
+        }
+        Err(e) if e.kind() == IoErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!(
+            "Failed to inspect `{}` for a symlink: {}",
+            path.display(),
+            e
+        )),
+    }
+}
+
+pub fn assert_not_symlink(path: &Path) {
+    if let Err(message) = try_assert_not_symlink(path) {
+        panic!("{}", message);
+    }
+}
+
 pub fn check_name(name_str: &str) -> Result<(), ()> {
     let name = name_str.as_bytes();
     if name.is_empty() {

@@ -1,4 +1,48 @@
-use zxbs::common::{check_name, make_tmp_path, try_parse_file_name};
+use std::os::unix::fs::symlink;
+
+use zxbs::common::{check_name, make_tmp_path, try_assert_not_symlink, try_parse_file_name};
+
+mod tmp_dir;
+use tmp_dir::TempDir;
+
+#[test]
+fn test_try_assert_not_symlink() {
+    let folder = TempDir::new();
+
+    // A missing path is fine; it can be created later.
+    assert!(try_assert_not_symlink(&folder.join("missing")).is_ok());
+
+    // Regular files and directories are fine.
+    let file = folder.join("file");
+    std::fs::write(&file, b"x").unwrap();
+    assert!(try_assert_not_symlink(&file).is_ok());
+    let dir = folder.join("dir");
+    std::fs::create_dir(&dir).unwrap();
+    assert!(try_assert_not_symlink(&dir).is_ok());
+
+    // Symlinks to files, directories and missing targets are all rejected.
+    let link_to_file = folder.join("link-to-file");
+    symlink(&file, &link_to_file).unwrap();
+    let err = try_assert_not_symlink(&link_to_file).unwrap_err();
+    assert!(err.contains("Symlinks are not supported"), "{err}");
+    assert!(err.contains("link-to-file"), "{err}");
+
+    let link_to_dir = folder.join("link-to-dir");
+    symlink(&dir, &link_to_dir).unwrap();
+    let err = try_assert_not_symlink(&link_to_dir).unwrap_err();
+    assert!(err.contains("Symlinks are not supported"), "{err}");
+
+    // `symlink_metadata` follows a symlink when the path has a trailing slash;
+    // the check must normalize it first.
+    let link_with_slash = format!("{}/", link_to_dir.display());
+    let err = try_assert_not_symlink(std::path::Path::new(&link_with_slash)).unwrap_err();
+    assert!(err.contains("Symlinks are not supported"), "{err}");
+
+    let broken = folder.join("broken");
+    symlink(folder.join("missing-target"), &broken).unwrap();
+    let err = try_assert_not_symlink(&broken).unwrap_err();
+    assert!(err.contains("Symlinks are not supported"), "{err}");
+}
 
 #[test]
 fn test_valid_names() {

@@ -102,6 +102,8 @@ Available subcommands are:
 
 A project consists of `.cc`, `.cppm` and `deps` files organized into a fixed directory structure.
 
+Symlinks are not supported in the source tree or in the build, cache and fuzz directories. `zxbs` reports an error if it encounters one.
+
 C++ module files use the `.cppm` extension.
 
 Regular C++ files use the `.cc` extension.

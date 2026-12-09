@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use crate::cache::CacheState;
 use crate::cache::write_wal_file as write_cache_wal_file;
-use crate::common::{check_name, try_parse_file_name};
+use crate::common::{assert_not_symlink, check_name, try_parse_file_name};
 use crate::config::{Config, Subcommand};
 use crate::copy_pool::CopyPool;
 use crate::hash::{Hash, HashMap, HashSet, hash_bytes, hash_ordered, mix_hashes};
@@ -265,6 +265,8 @@ pub fn parse_deps_file(path: &Path, contents: &str) -> Vec<String> {
 }
 
 fn read_deps_file(path: PathBuf) -> Vec<String> {
+    assert_not_symlink(&path);
+
     let contents = match std::fs::read(&path) {
         Ok(c) => c,
         Err(e) => {
@@ -301,6 +303,8 @@ pub fn parse_file_name<'name>(
 }
 
 fn scan_subfolder(expected_extension: &'static str, path: &Path) -> Vec<String> {
+    assert_not_symlink(path);
+
     let dir = match std::fs::read_dir(path) {
         Ok(v) => v,
         Err(e) => {
@@ -315,6 +319,7 @@ fn scan_subfolder(expected_extension: &'static str, path: &Path) -> Vec<String> 
     for file in dir {
         let file = file.unwrap();
         let file_path = file.path();
+        assert_not_symlink(&file_path);
         if !file.file_type().unwrap().is_file() {
             panic!(
                 "Expected the file at {} to be a regular file but it isn't.",
@@ -752,6 +757,8 @@ pub fn check_cyclic_dependencies_between_module_parts(
 // All of them are optional. The root module inside the mod folder is still
 // required and is checked after scanning.
 fn check_entry_folder_content(path: &Path) {
+    assert_not_symlink(path);
+
     let dir = match std::fs::read_dir(path) {
         Ok(v) => v,
         Err(e) => {
@@ -762,6 +769,7 @@ fn check_entry_folder_content(path: &Path) {
     for entry in dir {
         let entry = entry.unwrap();
         let file_path = entry.path();
+        assert_not_symlink(&file_path);
         let file_name = file_path.file_name().unwrap().to_str().unwrap();
         let file_type = entry.file_type().unwrap();
 
@@ -806,6 +814,8 @@ pub fn scan(
     cache_state: &mut CacheState,
     timestamp: u64,
 ) -> BuildInfo {
+    assert_not_symlink(config.src_path);
+
     let dir = std::fs::read_dir(config.src_path).unwrap();
 
     // First list the source directory to find every entry.
@@ -814,6 +824,7 @@ pub fn scan(
     for (entry_index, entry) in dir.enumerate() {
         let entry = entry.unwrap();
         let path = entry.path();
+        assert_not_symlink(&path);
 
         if !entry.file_type().unwrap().is_dir() {
             panic!(
@@ -1107,6 +1118,7 @@ pub fn scan(
         );
 
         let cache_path = config.cache_path.join(format!("{:x}", scan_deps_hash));
+        assert_not_symlink(&cache_path);
 
         if let Some(target_hash) = cache_state.item(scan_deps_hash, timestamp) {
             // Just load from cache

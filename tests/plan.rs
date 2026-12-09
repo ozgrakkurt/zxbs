@@ -2491,3 +2491,39 @@ fn test_builds_test_named_stamp() {
         assert!(!stamp_path.is_dir(), "stamp path must be a file");
     }
 }
+
+// The archive meta hash must live in its own hash domain. Without a marker an
+// entry with no lib/asm sources would have entry_lib_archive == entry_pcm,
+// because the "entry pcm" marker remains in the same unordered set.
+#[test]
+fn test_archive_hash_is_domain_separated_from_entry_pcm() {
+    let folder = TempDir::new();
+    let cfg = make_config(folder.as_str());
+
+    let entry_path = cfg.src_path.join("only");
+    std::fs::create_dir_all(entry_path.join("mod")).unwrap();
+    std::fs::write(entry_path.join("mod/only.cppm"), "export module only;\n").unwrap();
+
+    let thread_pool = ThreadPool::new(4);
+    let mut interner = Interner::new();
+    let ts = timestamp();
+    let mut cache_state = cache::load(cfg.cache_path, &thread_pool, ts);
+    let info = scan::scan(
+        cfg,
+        &mut interner,
+        &thread_pool,
+        copy_pool(),
+        0,
+        &mut cache_state,
+        ts,
+    );
+
+    let hashes = plan::construct_deep_hashes(cfg, &mut interner, &info, 0);
+    let entry = info
+        .name
+        .iter()
+        .position(|&name| interner.get(name) == "only")
+        .unwrap();
+
+    assert_ne!(hashes.entry_pcm[entry], hashes.entry_lib_archive[entry]);
+}

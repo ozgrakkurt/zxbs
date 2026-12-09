@@ -1,5 +1,6 @@
 #![allow(clippy::single_element_loop)]
 
+use std::os::unix::fs::symlink;
 use std::path::Path;
 
 use zxbs::cache;
@@ -884,4 +885,81 @@ fn test_parse_deps_file_errors() {
 #[should_panic(expected = "Failed to parse deps file at: `/some/path/deps`")]
 fn test_parse_deps_file_panics_with_the_path() {
     parse_deps_file(Path::new("/some/path/deps"), "Base\n");
+}
+
+// Symlinks are not supported anywhere in the source tree. The source root and
+// entry subfolders are both rejected before their contents are scanned.
+#[test]
+#[should_panic(expected = "Symlinks are not supported")]
+fn test_symlinked_source_root_is_rejected() {
+    let folder = TempDir::new();
+    let real_src = folder.join("real-src");
+    std::fs::create_dir_all(real_src.join("app/mod")).unwrap();
+    std::fs::write(real_src.join("app/mod/app.cppm"), "export module app;\n").unwrap();
+
+    let link = folder.join("src-link");
+    symlink(&real_src, &link).unwrap();
+
+    let mut flags = HashMap::default();
+    flags.insert(
+        "--src-dir".to_owned(),
+        Some(link.to_str().unwrap().to_owned()),
+    );
+    flags.insert(
+        "--build-dir".to_owned(),
+        Some(folder.join("build").to_str().unwrap().to_owned()),
+    );
+    let cfg: &'static Config = Box::leak(Box::new(Config::parse_config(flags)));
+
+    let thread_pool = ThreadPool::new(1);
+    let ts = timestamp();
+    let mut cache_state = cache::load(cfg.cache_path, &thread_pool, ts);
+    let mut interner = Interner::new();
+    let _ = scan(
+        cfg,
+        &mut interner,
+        &thread_pool,
+        copy_pool(),
+        0,
+        &mut cache_state,
+        ts,
+    );
+}
+
+#[test]
+#[should_panic(expected = "Symlinks are not supported")]
+fn test_symlinked_entry_directory_is_rejected() {
+    let folder = TempDir::new();
+    let src = folder.join("src");
+    std::fs::create_dir_all(&src).unwrap();
+
+    let real_entry = folder.join("real-entry");
+    std::fs::create_dir_all(real_entry.join("mod")).unwrap();
+    std::fs::write(real_entry.join("mod/app.cppm"), "export module app;\n").unwrap();
+    symlink(&real_entry, src.join("app")).unwrap();
+
+    let mut flags = HashMap::default();
+    flags.insert(
+        "--src-dir".to_owned(),
+        Some(src.to_str().unwrap().to_owned()),
+    );
+    flags.insert(
+        "--build-dir".to_owned(),
+        Some(folder.join("build").to_str().unwrap().to_owned()),
+    );
+    let cfg: &'static Config = Box::leak(Box::new(Config::parse_config(flags)));
+
+    let thread_pool = ThreadPool::new(1);
+    let ts = timestamp();
+    let mut cache_state = cache::load(cfg.cache_path, &thread_pool, ts);
+    let mut interner = Interner::new();
+    let _ = scan(
+        cfg,
+        &mut interner,
+        &thread_pool,
+        copy_pool(),
+        0,
+        &mut cache_state,
+        ts,
+    );
 }

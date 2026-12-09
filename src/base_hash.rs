@@ -7,7 +7,7 @@
 use std::os::unix::ffi::OsStrExt as _;
 
 use crate::config::Config;
-use crate::hash::{Hash, UnorderedHashCombiner, hash_bytes, hash_ordered};
+use crate::hash::{Hash, UnorderedHashCombiner, hash_ordered};
 use crate::thread_pool::{JoinSet, ThreadPool};
 
 // YES, we want to do this multithreaded because running `clang --version` takes 8ms.
@@ -35,7 +35,9 @@ fn spawn_read_version(
             );
         }
 
-        hash_bytes(&output.stdout)
+        // Mix the command name in with the version output. Two different tools
+        // can print identical version text, but they are not interchangeable.
+        hash_ordered(&[bin_name.as_bytes(), output.stdout.as_slice()])
     });
 }
 
@@ -55,6 +57,12 @@ fn hash_flags(config: &Config) -> Hash {
     }
 
     bufs.push(config.src_path.as_os_str().as_bytes());
+
+    // The compiler embeds the current directory in debug info (`DW_AT_comp_dir`)
+    // when debug info is enabled, so the output depends on it even when the
+    // source and build paths are absolute.
+    let current_dir = std::env::current_dir().unwrap();
+    bufs.push(current_dir.as_os_str().as_bytes());
 
     hash_ordered(&bufs)
 }

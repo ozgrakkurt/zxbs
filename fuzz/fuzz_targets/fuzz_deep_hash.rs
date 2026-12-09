@@ -401,6 +401,13 @@ fn main() {
 
             let (base_snapshot, base) = build_hashes(&spec);
 
+            for entry_idx in 0..base.entry_pcm.len() {
+                assert_ne!(
+                    base.entry_pcm[entry_idx], base.entry_lib_archive[entry_idx],
+                    "entry lib archive hash must be domain separated from entry pcm",
+                );
+            }
+
             // Computing the same spec twice must produce the same hashes.
             let (again_snapshot, _) = build_hashes(&spec);
             assert_eq!(base_snapshot, again_snapshot);

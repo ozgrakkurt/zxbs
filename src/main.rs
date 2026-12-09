@@ -2,6 +2,7 @@
 
 use std::time::Instant;
 use zxbs::base_hash::calculate_base_hash;
+use zxbs::common::assert_not_symlink;
 use zxbs::config::Subcommand;
 use zxbs::copy_pool::CopyPool;
 use zxbs::hash::HashMap;
@@ -169,7 +170,9 @@ fn run() {
 
     if config.time_trace {
         let json = tracer.print_json(interner, &top_level_timings);
-        std::fs::write(config.build_path.join("time_trace.json"), json).unwrap();
+        let time_trace_path = config.build_path.join("time_trace.json");
+        assert_not_symlink(&time_trace_path);
+        std::fs::write(&time_trace_path, json).unwrap();
     }
 }
 

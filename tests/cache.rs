@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
 use zxbs::cache::{self, CacheEntry};
@@ -626,4 +627,64 @@ fn test_item_multi() {
         state.item_multi(&[first, missing], ts),
         Some(vec![output_hash, hash_bytes(missing_content)])
     );
+}
+
+// Destroying or reading a cache tree must never follow a symlink. The cache
+// directory and its wal directory are checked before any files are removed.
+#[test]
+#[should_panic(expected = "Symlinks are not supported")]
+fn test_load_rejects_a_symlinked_cache_directory() {
+    let folder = TempDir::new();
+    let target = folder.join("target");
+    std::fs::create_dir(&target).unwrap();
+    let link = folder.join("cache");
+    symlink(&target, &link).unwrap();
+
+    let thread_pool = ThreadPool::new(1);
+    drop(cache::load(&link, &thread_pool, timestamp()));
+}
+
+#[test]
+#[should_panic(expected = "Symlinks are not supported")]
+fn test_load_rejects_a_symlinked_wal_directory() {
+    let folder = TempDir::new();
+    let cache_path = folder.join("cache");
+    let thread_pool = ThreadPool::new(1);
+    let ts = timestamp();
+
+    drop(cache::load(&cache_path, &thread_pool, ts));
+
+    let target = folder.join("target");
+    std::fs::create_dir(&target).unwrap();
+    std::fs::remove_dir(cache_path.join("wal")).unwrap();
+    symlink(&target, cache_path.join("wal")).unwrap();
+
+    drop(cache::load(&cache_path, &thread_pool, ts));
+}
+
+#[test]
+#[should_panic(expected = "Symlinks are not supported")]
+fn test_cleanup_rejects_a_symlinked_cache_directory() {
+    let folder = TempDir::new();
+    let target = folder.join("target");
+    std::fs::create_dir(&target).unwrap();
+    let link = folder.join("cache");
+    symlink(&target, &link).unwrap();
+
+    let thread_pool = ThreadPool::new(1);
+    cache::cleanup(&link, &thread_pool, &BTreeMap::new());
+}
+
+#[test]
+#[should_panic(expected = "Symlinks are not supported")]
+fn test_cleanup_rejects_a_symlink_entry() {
+    let folder = TempDir::new();
+    let cache_path = folder.join("cache");
+    std::fs::create_dir_all(cache_path.join("wal")).unwrap();
+    let target = folder.join("target");
+    std::fs::write(&target, b"x").unwrap();
+    symlink(&target, cache_path.join("deadbeef")).unwrap();
+
+    let thread_pool = ThreadPool::new(1);
+    cache::cleanup(&cache_path, &thread_pool, &BTreeMap::new());
 }

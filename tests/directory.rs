@@ -1,3 +1,4 @@
+use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 
 use zxbs::directory::{create_dir_if_not_exists, list_dir, remove_dir_all};
@@ -66,4 +67,55 @@ fn test_create_dir_if_not_exists_rejects_a_file() {
     std::fs::write(&path, b"x").unwrap();
 
     create_dir_if_not_exists(&path);
+}
+
+#[test]
+#[should_panic(expected = "Symlinks are not supported")]
+fn test_list_dir_rejects_a_symlinked_directory() {
+    let folder = TempDir::new();
+    let target = folder.join("target");
+    std::fs::create_dir(&target).unwrap();
+    let link = folder.join("link");
+    symlink(&target, &link).unwrap();
+
+    list_dir(&link);
+}
+
+#[test]
+#[should_panic(expected = "Symlinks are not supported")]
+fn test_list_dir_rejects_a_symlink_entry() {
+    let folder = TempDir::new();
+    let root = folder.join("root");
+    std::fs::create_dir(&root).unwrap();
+    let target = folder.join("target");
+    std::fs::write(&target, b"x").unwrap();
+    symlink(&target, root.join("link")).unwrap();
+
+    list_dir(&root);
+}
+
+#[test]
+#[should_panic(expected = "Symlinks are not supported")]
+fn test_remove_dir_all_rejects_a_symlinked_root() {
+    let folder = TempDir::new();
+    let target = folder.join("target");
+    std::fs::create_dir(&target).unwrap();
+    std::fs::write(target.join("keep"), b"x").unwrap();
+    let link = folder.join("link");
+    symlink(&target, &link).unwrap();
+
+    let thread_pool = ThreadPool::new(1);
+    remove_dir_all(&link, &thread_pool);
+}
+
+#[test]
+#[should_panic(expected = "Symlinks are not supported")]
+fn test_create_dir_if_not_exists_rejects_a_symlink() {
+    let folder = TempDir::new();
+    let target = folder.join("target");
+    std::fs::create_dir(&target).unwrap();
+    let link = folder.join("link");
+    symlink(&target, &link).unwrap();
+
+    create_dir_if_not_exists(&link);
 }

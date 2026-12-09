@@ -66,7 +66,7 @@ The build system itself is a normal Cargo project: Rust edition 2024, nightly pi
 | `src/lock.rs` | Exclusive build-directory lock. |
 | `src/format.rs` | Source scan and `clang-format` runner for `zxbs fmt`. |
 | `src/tracer.rs` | `chrome://tracing`-compatible JSON generation. |
-| `src/common.rs` | Name/filename validation and unique temporary path generation. |
+| `src/common.rs` | Name/filename validation, symlink rejection, and unique temporary path generation. |
 | `src/copy_pool.rs` | Cache file copy/write pool. Workers detach their file descriptor tables so a cache file's writable descriptor cannot be inherited by a forked command, and publish each file with a temporary file + rename so a crash cannot leave a partial cache entry. |
 | `src/timestamp.rs` | Unix timestamp in microseconds. |
 

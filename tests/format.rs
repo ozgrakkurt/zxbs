@@ -1,4 +1,5 @@
 use std::os::unix::fs::PermissionsExt as _;
+use std::os::unix::fs::symlink;
 use std::path::Path;
 
 use zxbs::format::format;
@@ -123,4 +124,18 @@ fn test_fmt_does_not_touch_build_dir() {
             .any(|line| line == expected.to_str().unwrap()),
         "fmt did not format the root module: {formatted:?}",
     );
+}
+
+#[test]
+#[should_panic(expected = "Symlinks are not supported")]
+fn test_fmt_rejects_a_symlinked_source_root() {
+    let folder = TempDir::new();
+    let src = folder.join("src");
+    write_file(src.join("app/mod/app.cppm"), "export module app;\n");
+
+    let link = folder.join("src-link");
+    symlink(&src, &link).unwrap();
+
+    let thread_pool = ThreadPool::new(1);
+    format(&thread_pool, "clang-format", &link);
 }
