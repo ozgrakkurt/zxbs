@@ -321,7 +321,7 @@ fn check_modules(
     assert_eq!(&mod_dep_matrix, &info.mod_dep_matrix[eidx]);
 }
 
-// Check the list of parts in one of the lib/bin/test folders of an entry.
+// Check the list of parts in one of the lib/bin/test/fuzz folders of an entry.
 fn check_part_list(list: &[Str], interner: &mut Interner, expected: &[&'static str]) {
     assert_eq!(list.len(), expected.len());
     for &name in expected {

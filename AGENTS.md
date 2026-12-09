@@ -40,7 +40,7 @@ The build system itself is a normal Cargo project: Rust edition 2024, nightly pi
 8. `cache::load()` reads the cache state file and replays/validates WAL files.
 9. `base_hash::calculate_base_hash()` hashes build flags, source path, tool versions, and the `zxbs` executable.
 10. `scan::scan()` hashes source files, validates the source tree, runs `clang-scan-deps` (cached), and produces `BuildInfo`.
-11. `BuildInfo::check_subcommand()` verifies that the requested entry/target exists.
+11. `BuildInfo::check_subcommand()` verifies that the binary named by a `run` subcommand exists.
 12. `directory::setup_build_directories()` deletes and recreates `<build-dir>/out` and creates the persistent fuzz directories; the cache persists.
 13. `plan::plan()` computes deep hashes and emits `Vec<Task>`.
 14. `build::Build::build()` executes the task dependency graph with concurrency equal to the CPU count.
@@ -80,7 +80,7 @@ The build system itself is a normal Cargo project: Rust edition 2024, nightly pi
 
 - A *basic hash* is `hash_ordered(&[source_path_bytes, file_contents])`.
 - A *deep hash* aggregates the base hash, the source's basic hash, the deep hashes of imported modules/entries, and deterministic domain markers. `clang-scan-deps` results are cached under `mix_hashes(mix_hashes(base_hash, basic_hash), hash_bytes(b"clang-scan-deps-marker"))`.
-- Module object hashes are the module PCM hash mixed with `b"object"`. `.cc` object hashes are the source basic hash mixed with the entry PCM hash. Emitted assembly hashes mix the object hash with `b"assembly"`. Assembly source object hashes mix the base hash and the source basic hash with `b"assembly source object"`. Executable hashes mix the object hash with the link base hash. Test stamp hashes mix the executable hash with `b"stamp"`.
+- Module object hashes are the module PCM hash mixed with `b"object"`. `.cc` object hashes are the source basic hash mixed with the entry PCM hash. Emitted assembly hashes mix the object hash with `b"assembly"`. Assembly source object hashes mix the base hash and the source basic hash with `b"assembly source object"`. Executable hashes mix the object hash with the link base hash. Test and fuzz executables use that same object/link composition; only regular test stamp hashes additionally mix the executable hash with `b"stamp"`, because fuzz runs are not cached.
 - Use `hash_ordered()` for sequences and `UnorderedHashCombiner` for order-independent sets. Use `mix_hashes()` for pairs. Mix a fixed marker when combining domains so hashes cannot collide across artifact kinds.
 - `Hash` is `u128` (xxh3-128). Prefer `crate::hash::{HashMap, HashSet}` for hot maps and sets.
 - Any configuration that changes compiler or linker output must be represented in `cxxflags`/`asmflags`/`ldflags` (they are hashed automatically) or explicitly added to `base_hash::hash_flags()`. Adding an output-affecting flag without updating the hash causes stale-cache bugs.
@@ -130,7 +130,7 @@ The integration tests in `tests/end_to_end.rs` and `tests/plan.rs` compile C++ f
 - Targets are built with `--target=x86_64-linux-none`, `-nostdlib++`, `-nostdlib`, and `-nostdinc`. There are no standard headers and no macros except build-system/compiler definitions such as `ZX_DEV`, `ZX_DEBUG_INFO`, and `ZX_FUZZ`.
 - Programs must provide required runtime pieces themselves (`_start`, `memcpy`, `memcmp`, `strlen`, and similar as needed).
 - A test is successful when its executable exits with status `0`. Regular tests must be deterministic because successful runs are cached.
-- Fuzz tests are `.cc` files under an entry's `fuzz/` folder, gated by `ZX_FUZZ`. Fuzz binaries are always built but only run by the `test` subcommand with the `--fuzz` flag, always terminate using `ZX_FUZZ_TIME`, and are never cached. `ZX_FUZZ_PATH` points to a persistent per-fuzz-target directory for corpora/crash inputs.
+- Fuzz tests are `.cc` files under an entry's `fuzz/` folder, gated by `ZX_FUZZ`. Fuzz binaries are always built but only run by the `test` subcommand with the `--fuzz` flag, must terminate within the time given by `ZX_FUZZ_TIME`, and are never cached. `ZX_FUZZ_PATH` points to a persistent per-fuzz-target directory for corpora/crash inputs.
 - Functions are not inlined across source files unless marked `inline`; headers and exported macros are not supported.
 
 ## CLI and configuration changes

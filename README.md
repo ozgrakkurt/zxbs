@@ -10,7 +10,7 @@ This is a build system for C++ projects that:
 ## Features
 
 - Fast, parallel and pipelined build.
-- Content-hash based caching for build artifacts and test run results.
+- Content-hash based caching for build artifacts and regular test run results.
 - Built-in source code formatting using clang-format.
 - Build time profiling.
 
@@ -85,7 +85,7 @@ Available flags are:
 - `--[no-]dev-mode`. Enables or disables the `-DZX_DEV` definition passed into the c++ code. Defaults to enabled. Intended to toggle extra assertions and safeguards.
 - `--[no-]debug-info`. Enables or disables debug info generation via c++ compiler flags like `-g`. Defaults to enabled. This also toggles frame pointer omittance and the `-DZX_DEBUG_INFO` macro.
 - `--[no-]fuzz`. Enables or disables compiler instrumentation for fuzzing, the `-DZX_FUZZ` define passed into the c++ code, and running fuzz targets from the `test` subcommand. Defaults to disabled.
-- `--fuzz-time=<seconds>`. Number of seconds each fuzz test binary is allowed to run. Passed to the fuzz binary as `ZX_FUZZ_TIME`. Requires `--fuzz`. Defaults to `2`.
+- `--fuzz-time=<seconds>`. Number of seconds each fuzz test binary is given to run. Passed to the fuzz binary as `ZX_FUZZ_TIME`. Requires `--fuzz`. Defaults to `2`.
 - `--src-dir=<path>`. Path to the source directory. Defaults to `src`.
 - `--build-dir=<path>`. Path to build output directory. Defaults to `build`.
 - `--[no-]time-trace`. Enables or disables the build time profiling. Disabled by default.
@@ -117,7 +117,7 @@ Dependencies between parts (entries) of the project are specified with `deps` fi
 - Assembly folder consists of `.s` files. Each file is compiled into an object file (`.o`) and archived into the entry's static library together with the library files.
 - Assembly files are plain assembly: they don't go through the C++ preprocessor or the module system.
 - Test folder consists of `.cc` files. Each file is compiled into an object file (`.o`) and linked to an executable file.
-- Fuzz folder consists of `.cc` files. Each file is compiled into an object file (`.o`) and linked to an executable file. Fuzz executables are built with every `test`/`build`, but only run by the `test` subcommand with the `--fuzz` flag.
+- Fuzz folder consists of `.cc` files. Each file is compiled into an object file (`.o`) and linked to an executable file. Fuzz executables are built by the normal build pipeline, but only run by the `test` subcommand with the `--fuzz` flag.
 - Binary folder consists of `.cc` files. Each file is compiled into an object file (`.o`) and linked into an executable file.
 
 ### Source Directory
@@ -202,7 +202,7 @@ Tests are expected to be regular binary files, the build system checks if the ex
 
 Tests run with the `ZX_TEST=1` and `ZX_PARENT_PID` environment variables set. `ZX_PARENT_PID` is the process ID of the `zxbs` process.
 
-Successful tests are cached. So tests are expected to always be deterministic. Meaning they should always produce the same result.
+Successful regular tests are cached. So regular tests are expected to always be deterministic. Meaning they should always produce the same result.
 
 If a test fails, the build system will log the `STDERR` of the test executable into its own `STDERR`.
 
@@ -210,7 +210,7 @@ If a test fails, the build system will log the `STDERR` of the test executable i
 
 Fuzz tests are `.cc` files under the `fuzz` folder of an entry. They are compiled and linked into fuzz executables.
 
-Fuzz executables are built by both the `test` and `build` subcommands, but they are only run by `test` when `--fuzz` is enabled.
+Fuzz executables are built by the `test`, `build`, and `run` subcommands, but they are only run by the `test` subcommand with the `--fuzz` flag. Use `zxbs --fuzz test` to build and run all fuzz targets.
 
 The code is expected to use the `ZX_FUZZ` macro definition to decide whether to do actual fuzzing. `--fuzz` also enables
 `-fsanitize-coverage=trace-pc-guard` on clang so the fuzz engine can access coverage information. The fuzz engine implementation is
@@ -221,6 +221,8 @@ Fuzz tests are expected to terminate within the time granted by `--fuzz-time`. T
 
 Fuzz tests also have access to the `ZX_FUZZ_PATH` environment variable which points to a folder that is unique for that fuzz target
 and is persisted across runs. This folder can be used for saving crashing inputs or a fuzz corpus to be used on later runs.
+
+Fuzz binaries run with the `ZX_PARENT_PID` environment variable set to the process ID of the `zxbs` process.
 
 *Warning:* `clean` subcommand deletes the fuzz folders.
 
@@ -323,7 +325,7 @@ cargo test --all-targets --all-features --release
 
 The test suites are built with `panic = "abort"`, exactly like release builds: `.cargo/config.toml` enables nightly's `-Z panic-abort-tests` and `rust-toolchain.toml` pins nightly. `tests/panic_abort.rs` fails if the suite is built without it.
 
-`./develop.sh` runs all of the above plus the nightly fuzz-folder steps and fuzz tests. The fuzz targets run in parallel, each with a single honggfuzz worker thread, for `FUZZ_TIME` seconds (2 by default). Set `FUZZ_TIME` to change the runtime:
+`./develop.sh` runs all of the above plus the nightly fuzz-folder steps and the repository's Rust fuzz targets. The fuzz targets run in parallel, each with a single honggfuzz worker thread, for `FUZZ_TIME` seconds (2 by default). Set `FUZZ_TIME` to change the runtime:
 
 ```bash
 FUZZ_TIME=60 ./develop.sh
@@ -345,13 +347,13 @@ created files, so running the tests don't bloat the filesystem on the host compu
 Most functions in the codebase are panicking and don't return a `Result`. If a function is sufficiently complex, it should be refactored to have an
 implementation part that does return a Result and a panicking wrapper that is used elsewhere in the project. The `Result`-returning part can be tested nicely.
 
-### Fuzz Tests
+### Fuzz Targets
 
-Fuzz tests are located in the `fuzz` folder and use the `honggfuzz` crate. Run them from the `fuzz` directory with `cargo +nightly hfuzz`, for example `cargo +nightly hfuzz run fuzz_parsers`. The fuzz targets are built with `panic = "abort"` (see `fuzz/Cargo.toml`) so fuzzing sees the same aborting behavior as release builds.
+The repository's Rust fuzz targets are located in the top-level `fuzz` folder and use the `honggfuzz` crate. Run them from the `fuzz` directory with `cargo +nightly hfuzz`, for example `cargo +nightly hfuzz run fuzz_parsers`. The fuzz targets are built with `panic = "abort"` (see `fuzz/Cargo.toml`) so fuzzing sees the same aborting behavior as release builds.
 
 `./develop.sh` runs all fuzz targets in parallel, each with one honggfuzz worker thread (`HFUZZ_RUN_ARGS="-n 1 ..."`), for `FUZZ_TIME` seconds (2 by default; override with `FUZZ_TIME=60 ./develop.sh`). The script fails if a target crashes. Running them requires `cargo-hfuzz` (`cargo install honggfuzz`) and honggfuzz's build dependencies.
 
-The `fuzz` folder needs to be separately linted and formatted.
+The top-level `fuzz` folder needs to be separately linted and formatted.
 
 ```bash
 cargo +nightly fmt --manifest-path=./fuzz/Cargo.toml

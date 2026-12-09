@@ -45,10 +45,11 @@ fn test_format_discovers_source_files() {
     write_file(src.join("full/lib/impl.cc"), "import full;\n");
     write_file(src.join("full/bin/tool.cc"), "import full;\n");
     write_file(src.join("full/test/check.cc"), "import full;\n");
+    write_file(src.join("full/fuzz/fuzz_target.cc"), "import full;\n");
     write_file(src.join("full/deps"), "");
 
-    // Module-only entries have no lib, bin or test folders. `fmt` must not
-    // require the folders that `scan` treats as optional.
+    // Module-only entries have no lib, bin, test or fuzz folders. `fmt` must
+    // not require the folders that `scan` treats as optional.
     write_file(src.join("solo/mod/solo.cppm"), "export module solo;\n");
 
     // An entry with only a lib folder.
@@ -76,6 +77,7 @@ fn test_format_discovers_source_files() {
         src.join("full/lib/impl.cc"),
         src.join("full/bin/tool.cc"),
         src.join("full/test/check.cc"),
+        src.join("full/fuzz/fuzz_target.cc"),
         src.join("solo/mod/solo.cppm"),
         src.join("libonly/lib/only.cc"),
     ]
