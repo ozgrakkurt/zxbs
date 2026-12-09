@@ -1,7 +1,5 @@
-#![no_main]
-
-use libfuzzer_sys::arbitrary::unstructured::Unstructured;
-use libfuzzer_sys::fuzz_target;
+use honggfuzz::arbitrary::unstructured::Unstructured;
+use honggfuzz::fuzz;
 
 use rand::SeedableRng as _;
 use rand::seq::SliceRandom;
@@ -68,94 +66,98 @@ fn make_task(
     }
 }
 
-fuzz_target!(|fuzz_input: &[u8]| {
-    let (interner, paths) = get_global_paths();
-    let mut interner: Interner = interner.clone();
-    let entry_name = interner.insert("fuzz_entry");
-    let part_name = interner.insert("fuzz_part");
+fn main() {
+    loop {
+        fuzz!(|fuzz_input: &[u8]| {
+            let (interner, paths) = get_global_paths();
+            let mut interner: Interner = interner.clone();
+            let entry_name = interner.insert("fuzz_entry");
+            let part_name = interner.insert("fuzz_part");
 
-    let thread_pool = get_global_thread_pool();
+            let thread_pool = get_global_thread_pool();
 
-    let mut fuzz_input = Unstructured::new(fuzz_input);
+            let mut fuzz_input = Unstructured::new(fuzz_input);
 
-    let mut tasks = Vec::with_capacity(MAX_N_TASKS);
+            let mut tasks = Vec::with_capacity(MAX_N_TASKS);
 
-    let mut path_idx = 0;
+            let mut path_idx = 0;
 
-    let n_tasks = match fuzz_input.choose_index(MAX_N_TASKS) {
-        Ok(n_tasks) => n_tasks,
-        Err(_) => return,
-    };
-
-    let finished: Arc<Mutex<HashSet<Str>>> = Arc::new(Mutex::new(HashSet::new()));
-
-    for task_idx in 0..n_tasks {
-        let n_paths = match fuzz_input.choose_index((N_PATHS - path_idx).min(10)) {
-            Ok(np) => np,
-            Err(_) => return,
-        };
-
-        let n_inputs = match fuzz_input.choose_index(n_paths) {
-            Ok(ni) => ni,
-            Err(_) => return,
-        };
-        let n_outputs = n_paths - n_inputs;
-
-        let mut outputs = Vec::with_capacity(n_outputs);
-        for i in 0..n_outputs {
-            outputs.push(paths[path_idx + i]);
-        }
-
-        let mut inputs = Vec::with_capacity(n_inputs);
-        for _ in 0..n_inputs {
-            let in_idx = match fuzz_input.choose_index(path_idx) {
-                Ok(in_idx) => in_idx,
+            let n_tasks = match fuzz_input.choose_index(MAX_N_TASKS) {
+                Ok(n_tasks) => n_tasks,
                 Err(_) => return,
             };
-            inputs.push(paths[in_idx]);
-        }
 
-        path_idx += n_outputs;
-        tasks.push(make_task(
-            entry_name,
-            part_name,
-            finished.clone(),
-            inputs,
-            outputs,
-            paths[N_PATHS + task_idx],
-        ));
+            let finished: Arc<Mutex<HashSet<Str>>> = Arc::new(Mutex::new(HashSet::new()));
+
+            for task_idx in 0..n_tasks {
+                let n_paths = match fuzz_input.choose_index((N_PATHS - path_idx).min(10)) {
+                    Ok(np) => np,
+                    Err(_) => return,
+                };
+
+                let n_inputs = match fuzz_input.choose_index(n_paths) {
+                    Ok(ni) => ni,
+                    Err(_) => return,
+                };
+                let n_outputs = n_paths - n_inputs;
+
+                let mut outputs = Vec::with_capacity(n_outputs);
+                for i in 0..n_outputs {
+                    outputs.push(paths[path_idx + i]);
+                }
+
+                let mut inputs = Vec::with_capacity(n_inputs);
+                for _ in 0..n_inputs {
+                    let in_idx = match fuzz_input.choose_index(path_idx) {
+                        Ok(in_idx) => in_idx,
+                        Err(_) => return,
+                    };
+                    inputs.push(paths[in_idx]);
+                }
+
+                path_idx += n_outputs;
+                tasks.push(make_task(
+                    entry_name,
+                    part_name,
+                    finished.clone(),
+                    inputs,
+                    outputs,
+                    paths[N_PATHS + task_idx],
+                ));
+            }
+            assert!(path_idx <= N_PATHS);
+
+            let rng_seed = match fuzz_input.choose_index(usize::try_from(u64::MAX).unwrap()) {
+                Ok(s) => s,
+                Err(_) => return,
+            };
+
+            let mut rng = rand::rngs::StdRng::seed_from_u64(u64::try_from(rng_seed).unwrap());
+
+            tasks.shuffle(&mut rng);
+
+            let concurrency = match fuzz_input.choose_index(8) {
+                Ok(v) => v + 1,
+                Err(_) => return,
+            };
+
+            build::Build::new_with_concurrency(
+                None,
+                &mut interner,
+                tasks,
+                Instant::now(),
+                thread_pool,
+                concurrency,
+            )
+            .build();
+
+            let finished = finished.lock().unwrap();
+            for idx in paths.iter().take(path_idx) {
+                assert!(finished.contains(idx));
+            }
+            for idx in paths[N_PATHS..N_PATHS + n_tasks].iter() {
+                assert!(finished.contains(idx));
+            }
+        });
     }
-    assert!(path_idx <= N_PATHS);
-
-    let rng_seed = match fuzz_input.choose_index(usize::try_from(u64::MAX).unwrap()) {
-        Ok(s) => s,
-        Err(_) => return,
-    };
-
-    let mut rng = rand::rngs::StdRng::seed_from_u64(u64::try_from(rng_seed).unwrap());
-
-    tasks.shuffle(&mut rng);
-
-    let concurrency = match fuzz_input.choose_index(8) {
-        Ok(v) => v + 1,
-        Err(_) => return,
-    };
-
-    build::Build::new_with_concurrency(
-        None,
-        &mut interner,
-        tasks,
-        Instant::now(),
-        thread_pool,
-        concurrency,
-    )
-    .build();
-
-    let finished = finished.lock().unwrap();
-    for idx in paths.iter().take(path_idx) {
-        assert!(finished.contains(idx));
-    }
-    for idx in paths[N_PATHS..N_PATHS + n_tasks].iter() {
-        assert!(finished.contains(idx));
-    }
-});
+}

@@ -5,7 +5,7 @@ publish = false
 edition = "2024"
 
 # Match the release build: fuzz bugs are found by aborting, not by unwinding,
-# so libFuzzer sees the same behavior as the program being fuzzed. This
+# so honggfuzz sees the same behavior as the program being fuzzed. This
 # workspace does not inherit the root workspace profiles.
 [profile.dev]
 panic = "abort"
@@ -13,11 +13,8 @@ panic = "abort"
 [profile.release]
 panic = "abort"
 
-[package.metadata]
-cargo-fuzz = true
-
 [dependencies]
-libfuzzer-sys = "0.4"
+honggfuzz = "0.5"
 nojson = "0.3.15"
 rand = { version = "0.10.2", features = ["thread_rng"] }
 

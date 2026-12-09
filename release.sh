@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
-# Build a size-optimized, completely static musl release binary for AMD Zen 4.
+# Build a size-optimized, completely static musl release binary for the native
+# CPU. The binary may use instructions that other machines do not support.
 #
 # Normal `cargo build --release` uses the precompiled glibc standard library,
 # which contains the backtrace and symbolizer machinery even with
@@ -14,17 +15,16 @@
 #   rustup component add rust-src rustfmt clippy --toolchain nightly
 #   rustup target add x86_64-unknown-linux-musl --toolchain nightly
 #
-# Before building, this runs check_all.sh with fuzz tests skipped.
+# Before building, this runs check_all.sh, including the fuzz tests. The fuzz
+# pass uses the default runtime configured in check_all.sh, so it additionally
+# needs cargo-hfuzz ("cargo install honggfuzz"), GNU parallel, and honggfuzz's
+# build dependencies (binutils, libunwind and liblzma development files).
 #
 # Extra cargo arguments are passed through, for example:
 #   ./release.sh --timings
-#
-# Set TARGET_CPU to build for a different CPU, for example:
-#   TARGET_CPU=x86-64-v3 ./release.sh
 set -euo pipefail
 
-TARGET="${TARGET:-x86_64-unknown-linux-musl}"
-TARGET_CPU="${TARGET_CPU:-znver4}"
+TARGET=x86_64-unknown-linux-musl
 
 if ! rustup target list --installed --toolchain nightly | grep -qx "$TARGET"; then
     echo "error: the nightly toolchain does not have the target $TARGET installed" >&2
@@ -40,14 +40,14 @@ for component in rust-src rustfmt clippy; do
     fi
 done
 
-# Run the same validation as check_all.sh, but skip the time-consuming fuzz runs.
-SKIP_FUZZ_TESTS=1 bash ./check_all.sh
+# Run the same validation as check_all.sh, including the fuzz runs.
+bash ./check_all.sh
 
 # `crt-static` and a static relocation model produce a regular non-PIE
 # executable with no dynamic loader or shared library dependencies, and
 # force-unwind-tables=no avoids generating unwind tables that are only useful
 # for unwinding/backtraces.
-RUSTFLAGS="${RUSTFLAGS:-} -Cpanic=abort -Ctarget-cpu=$TARGET_CPU -Ctarget-feature=+crt-static -Crelocation-model=static -Cforce-unwind-tables=no"
+RUSTFLAGS="${RUSTFLAGS:-} -Cpanic=abort -Ctarget-cpu=native -Ctarget-feature=+crt-static -Crelocation-model=static -Cforce-unwind-tables=no"
 export RUSTFLAGS
 
 # Fat LTO lets LLVM optimize across crate and std boundaries in the final

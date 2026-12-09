@@ -22,14 +22,7 @@ This is a build system for C++ projects that:
 
 Both the host and the target are required to be `x86_64-linux`.
 
-Download the latest static release binary into `~/.local/bin`:
-
-```bash
-curl -fL https://github.com/ozgrakkurt/zxbs/releases/latest/download/zxbs-x86_64-unknown-linux-musl -o ~/.local/bin/zxbs
-chmod +x ~/.local/bin/zxbs
-```
-
-Make sure `~/.local/bin` is in your `PATH`. The published binary is completely static and targets AMD Zen 4 (`znver4`). A new release is published automatically on every push to `main`.
+Install by building the binary locally with `release.sh`.
 
 Runtime requirements:
 ```
@@ -45,8 +38,6 @@ These requirements can be installed by doing something like this on most linux d
 sudo pacman -S clang llvm lld
 ```
 
-## Build from source
-
 Building requires [rustup](https://rust-lang.org/learn/get-started/). The toolchain is pinned to nightly in `rust-toolchain.toml`, which rustup installs automatically. Nightly is required because tests are built with `panic = "abort"` (via `-Z panic-abort-tests` in `.cargo/config.toml`) and `release.sh` rebuilds `std`. `release.sh` also needs the `rust-src`, `rustfmt`, and `clippy` components and the musl target:
 
 ```bash
@@ -55,14 +46,24 @@ rustup target add x86_64-unknown-linux-musl --toolchain nightly
 ./release.sh
 ```
 
-`release.sh` targets AMD Zen 4 (`znver4`) by default; set `TARGET_CPU` to build for a different CPU, for example `TARGET_CPU=x86-64-v3 ./release.sh`. The release binary is built with fat LTO across all crates and `std`.
+`release.sh` runs the full validation, including the fuzz targets, so it also needs honggfuzz, GNU `parallel` (for example `sudo apt install parallel`), and honggfuzz's build dependencies:
 
-The resulting statically linked executable is at `target/x86_64-unknown-linux-musl/release/zxbs` To install it:
+```bash
+cargo install honggfuzz
+```
+
+Honggfuzz requires a C compiler, GNU Make, and the BFD, libunwind, and liblzma development files (for example `build-essential binutils-dev libunwind-dev liblzma-dev` on Debian/Ubuntu). The installed `cargo-hfuzz` version must match the `honggfuzz` version resolved in `fuzz/Cargo.lock`, so rerun `cargo install honggfuzz` after the dependency is updated.
+
+`release.sh` targets the native CPU, so the resulting binary may use instructions that other machines do not support. It is completely static and is built with fat LTO across all crates and `std`.
+
+The executable is at `target/x86_64-unknown-linux-musl/release/zxbs`; to install it:
 
 ```bash
 mkdir -p ~/.local/bin
 cp target/x86_64-unknown-linux-musl/release/zxbs ~/.local/bin/zxbs
 ```
+
+Make sure `~/.local/bin` is in your `PATH`.
 
 ## CLI
 
@@ -326,7 +327,11 @@ cargo test --all-targets --all-features --release
 
 The test suites are built with `panic = "abort"`, exactly like release builds: `.cargo/config.toml` enables nightly's `-Z panic-abort-tests` and `rust-toolchain.toml` pins nightly. `tests/panic_abort.rs` fails if the suite is built without it.
 
-`./check_all.sh` runs all of the above plus the nightly fuzz-folder checks and fuzz tests.
+`./check_all.sh` runs all of the above plus the nightly fuzz-folder checks and fuzz tests. The fuzz targets run in parallel, each with a single honggfuzz worker thread, for `FUZZ_TIME` seconds (2 by default). Set `FUZZ_TIME` to change the runtime:
+
+```bash
+FUZZ_TIME=60 ./check_all.sh
+```
 
 ### Writing Tests
 
@@ -346,11 +351,11 @@ implementation part that does return a Result and a panicking wrapper that is us
 
 ### Fuzz Tests
 
-Fuzz tests are located in the `fuzz` folder and can be run with regular `cargo +nightly fuzz` commands. The fuzz targets are built with `panic = "abort"` (see `fuzz/Cargo.toml`) so fuzzing sees the same aborting behavior as release builds.
+Fuzz tests are located in the `fuzz` folder and use the `honggfuzz` crate. Run them from the `fuzz` directory with `cargo +nightly hfuzz`, for example `cargo +nightly hfuzz run fuzz_parsers`. The fuzz targets are built with `panic = "abort"` (see `fuzz/Cargo.toml`) so fuzzing sees the same aborting behavior as release builds.
 
-`make fuzz` can be used to run all fuzz tests in parallel, each for 30 seconds.
+`./check_all.sh` runs all fuzz targets in parallel, each with one honggfuzz worker thread (`HFUZZ_RUN_ARGS="-n 1 ..."`), for `FUZZ_TIME` seconds (2 by default; override with `FUZZ_TIME=60 ./check_all.sh`). The script fails if a target crashes. Running them requires `cargo-hfuzz` (`cargo install honggfuzz`) and honggfuzz's build dependencies.
 
-`fuzz` folder needs to be separately linted and formatted.
+The `fuzz` folder needs to be separately linted and formatted.
 
 ```bash
 cargo +nightly fmt --manifest-path=./fuzz/Cargo.toml

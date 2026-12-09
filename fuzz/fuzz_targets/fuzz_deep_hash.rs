@@ -1,7 +1,5 @@
-#![no_main]
-
-use libfuzzer_sys::arbitrary::unstructured::Unstructured;
-use libfuzzer_sys::fuzz_target;
+use honggfuzz::arbitrary::unstructured::Unstructured;
+use honggfuzz::fuzz;
 
 use std::path::Path;
 use std::sync::OnceLock;
@@ -355,73 +353,77 @@ fn build_hashes(spec: &Spec) -> (Vec<Hash>, DeepHashes) {
     (snapshot(&hashes), hashes)
 }
 
-fuzz_target!(|data: &[u8]| {
-    let mut fuzz_input = Unstructured::new(data);
-    let Some(spec) = make_spec(&mut fuzz_input) else {
-        return;
-    };
+fn main() {
+    loop {
+        fuzz!(|data: &[u8]| {
+            let mut fuzz_input = Unstructured::new(data);
+            let Some(spec) = make_spec(&mut fuzz_input) else {
+                return;
+            };
 
-    let (base_snapshot, base) = build_hashes(&spec);
+            let (base_snapshot, base) = build_hashes(&spec);
 
-    // Computing the same spec twice must produce the same hashes.
-    let (again_snapshot, _) = build_hashes(&spec);
-    assert_eq!(base_snapshot, again_snapshot);
+            // Computing the same spec twice must produce the same hashes.
+            let (again_snapshot, _) = build_hashes(&spec);
+            assert_eq!(base_snapshot, again_snapshot);
 
-    // Dependency and file order must not matter.
-    let mut shuffled = spec.clone();
-    for entry in shuffled.entries.iter_mut() {
-        entry.deps.reverse();
+            // Dependency and file order must not matter.
+            let mut shuffled = spec.clone();
+            for entry in shuffled.entries.iter_mut() {
+                entry.deps.reverse();
+            }
+            shuffled.files.reverse();
+            let (shuffled_snapshot, _) = build_hashes(&shuffled);
+            assert_eq!(base_snapshot, shuffled_snapshot);
+
+            // Changing one source file must invalidate exactly the artifacts that
+            // depend on it.
+            let file_idx = count(&mut fuzz_input, spec.files.len());
+            let mut changed = spec.clone();
+            changed.files[file_idx].hash = changed.files[file_idx].hash.wrapping_add(1);
+
+            let (changed_snapshot, after) = build_hashes(&changed);
+            assert_ne!(base_snapshot, changed_snapshot);
+
+            let file = &spec.files[file_idx];
+            let entry = file.entry;
+            match file.kind {
+                FileKind::Module => {
+                    assert_ne!(base.module_pcm[entry], after.module_pcm[entry]);
+                    assert_ne!(base.module_object[entry], after.module_object[entry]);
+                    assert_ne!(base.entry_pcm[entry], after.entry_pcm[entry]);
+                }
+                FileKind::Lib => {
+                    assert_eq!(base.entry_pcm[entry], after.entry_pcm[entry]);
+                    assert_ne!(base.lib_object[entry], after.lib_object[entry]);
+                    assert_ne!(base.lib_asm[entry], after.lib_asm[entry]);
+                    assert_ne!(
+                        base.entry_lib_archive[entry],
+                        after.entry_lib_archive[entry]
+                    );
+                }
+                FileKind::Asm => {
+                    assert_eq!(base.entry_pcm[entry], after.entry_pcm[entry]);
+                    assert_ne!(base.asm_object[entry], after.asm_object[entry]);
+                    assert_ne!(
+                        base.entry_lib_archive[entry],
+                        after.entry_lib_archive[entry]
+                    );
+                }
+                FileKind::Bin => {
+                    assert_eq!(base.entry_pcm[entry], after.entry_pcm[entry]);
+                    assert_ne!(base.bin_object[entry], after.bin_object[entry]);
+                    assert_ne!(base.bin_asm[entry], after.bin_asm[entry]);
+                    assert_ne!(base.bin_exe[entry], after.bin_exe[entry]);
+                }
+                FileKind::Test => {
+                    assert_eq!(base.entry_pcm[entry], after.entry_pcm[entry]);
+                    assert_ne!(base.test_object[entry], after.test_object[entry]);
+                    assert_ne!(base.test_asm[entry], after.test_asm[entry]);
+                    assert_ne!(base.test_exe[entry], after.test_exe[entry]);
+                    assert_ne!(base.test_stamp[entry], after.test_stamp[entry]);
+                }
+            }
+        });
     }
-    shuffled.files.reverse();
-    let (shuffled_snapshot, _) = build_hashes(&shuffled);
-    assert_eq!(base_snapshot, shuffled_snapshot);
-
-    // Changing one source file must invalidate exactly the artifacts that
-    // depend on it.
-    let file_idx = count(&mut fuzz_input, spec.files.len());
-    let mut changed = spec.clone();
-    changed.files[file_idx].hash = changed.files[file_idx].hash.wrapping_add(1);
-
-    let (changed_snapshot, after) = build_hashes(&changed);
-    assert_ne!(base_snapshot, changed_snapshot);
-
-    let file = &spec.files[file_idx];
-    let entry = file.entry;
-    match file.kind {
-        FileKind::Module => {
-            assert_ne!(base.module_pcm[entry], after.module_pcm[entry]);
-            assert_ne!(base.module_object[entry], after.module_object[entry]);
-            assert_ne!(base.entry_pcm[entry], after.entry_pcm[entry]);
-        }
-        FileKind::Lib => {
-            assert_eq!(base.entry_pcm[entry], after.entry_pcm[entry]);
-            assert_ne!(base.lib_object[entry], after.lib_object[entry]);
-            assert_ne!(base.lib_asm[entry], after.lib_asm[entry]);
-            assert_ne!(
-                base.entry_lib_archive[entry],
-                after.entry_lib_archive[entry]
-            );
-        }
-        FileKind::Asm => {
-            assert_eq!(base.entry_pcm[entry], after.entry_pcm[entry]);
-            assert_ne!(base.asm_object[entry], after.asm_object[entry]);
-            assert_ne!(
-                base.entry_lib_archive[entry],
-                after.entry_lib_archive[entry]
-            );
-        }
-        FileKind::Bin => {
-            assert_eq!(base.entry_pcm[entry], after.entry_pcm[entry]);
-            assert_ne!(base.bin_object[entry], after.bin_object[entry]);
-            assert_ne!(base.bin_asm[entry], after.bin_asm[entry]);
-            assert_ne!(base.bin_exe[entry], after.bin_exe[entry]);
-        }
-        FileKind::Test => {
-            assert_eq!(base.entry_pcm[entry], after.entry_pcm[entry]);
-            assert_ne!(base.test_object[entry], after.test_object[entry]);
-            assert_ne!(base.test_asm[entry], after.test_asm[entry]);
-            assert_ne!(base.test_exe[entry], after.test_exe[entry]);
-            assert_ne!(base.test_stamp[entry], after.test_stamp[entry]);
-        }
-    }
-});
+}
