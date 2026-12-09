@@ -85,7 +85,7 @@ Available flags are:
 - `--[no-]dev-mode`. Enables or disables the `-DZX_DEV` definition passed into the c++ code. Defaults to enabled. Intended to toggle extra assertions and safeguards.
 - `--[no-]debug-info`. Enables or disables debug info generation via c++ compiler flags like `-g`. Defaults to enabled. This also toggles frame pointer omittance and the `-DZX_DEBUG_INFO` macro.
 - `--[no-]fuzz`. Enables or disables compiler instrumentation for fuzzing, the `-DZX_FUZZ` define passed into the c++ code. `test` subcommand also runs the fuzz targets if this flag is enabled. Defaults to disabled.
-- `--fuzz-time=<seconds>`. Number of seconds each fuzz test binary is given to run. Passed to the fuzz binary as `ZX_FUZZ_TIME`. Requires `--fuzz`. Defaults to `2`.
+- `--fuzz-time=<seconds>`. Number of seconds each fuzz target is given to run. Passed to the fuzz binary as `ZX_FUZZ_TIME`. Requires `--fuzz`. Defaults to `2`.
 - `--src-dir=<path>`. Path to the source directory. Defaults to `src`.
 - `--build-dir=<path>`. Path to build output directory. Defaults to `build`.
 - `--[no-]time-trace`. Enables or disables the build time profiling. Disabled by default.
@@ -206,9 +206,9 @@ Successful tests are cached. So tests are expected to always be deterministic. M
 
 If a test fails, the build system will log the `STDERR` of the test executable into its own `STDERR`.
 
-## Fuzz Tests
+## Fuzz Targets
 
-Fuzz tests are `.cc` files under the `fuzz` folder of an entry. They are compiled and linked into fuzz executables.
+Fuzz targets are `.cc` files under the `fuzz` folder of an entry. They are compiled and linked into fuzz executables.
 
 Fuzz executables are built by the `test`, `build`, and `run` subcommands, but they are only run by the `test` subcommand with the `--fuzz` flag. Use `zxbs --fuzz test` to build and run all fuzz targets.
 
@@ -228,17 +228,17 @@ runtime: `__sanitizer_cov_trace_pc_guard_init`, `__sanitizer_cov_trace_pc_guard`
 actually emits are required. The fuzz engine implementation is expected to hook into the clang sanitizer coverage as
 described in the [clang SanitizerCoverage documentation](https://clang.llvm.org/docs/SanitizerCoverage.html).
 
-Fuzz tests are expected to terminate within the time granted by `--fuzz-time`. The fuzz binary receives this limit in the
+Fuzz targets are expected to terminate within the time granted by `--fuzz-time`. The fuzz binary receives this limit in the
 `ZX_FUZZ_TIME` environment variable, in seconds.
 
-Fuzz tests also have access to the `ZX_FUZZ_PATH` environment variable which points to a folder that is unique for that fuzz target
+Fuzz targets also have access to the `ZX_FUZZ_PATH` environment variable which points to a folder that is unique for that fuzz target
 and is persisted across runs. This folder can be used for saving crashing inputs or a fuzz corpus to be used on later runs.
 
 Fuzz binaries run with the `ZX_PARENT_PID` environment variable set to the process ID of the `zxbs` process.
 
 *Warning:* `clean` subcommand deletes the fuzz folders.
 
-Fuzz test runs are never cached. Every `test` invocation with the `--fuzz` flag runs every fuzz target again.
+Fuzz target runs are never cached. Every `test` invocation with the `--fuzz` flag runs every fuzz target again.
 
 ## Binaries
 
@@ -263,7 +263,7 @@ the resulting object file is archived into the entry's static library. The build
 
 The `--emit-asm` flag can be used to generate annotated assembly output (`.s`) files in the build directory next to `.o` files.
 
-This flag makes the build system generate an `.s` file for each binary target, test target, fuzz target and library implementation (`.cc`) file.
+This flag makes the build system generate an `.s` file for each binary target, test, fuzz target and library implementation (`.cc`) file.
 
 These files are intended to be helpful in debugging performance or code size issues or other issues that require assembly output inspection.
 
@@ -288,7 +288,7 @@ This profiling is essential for keeping the build times of the C++ project low. 
 
 ## Caching
 
-All build artifacts and successful test results are cached. Fuzz test runs are not cached. The caching system is purely content-hash based so changing a file back to an old state
+All build artifacts and successful test results are cached. Fuzz target runs are not cached. The caching system is purely content-hash based so changing a file back to an old state
 won't cause recompilations if that file was already compiled in that state before.
 
 Cache is stored in the build directory and is cleaned when `zxbs clean` command is run. It has a size limit so unused files will be removed over time.

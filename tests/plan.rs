@@ -1096,7 +1096,7 @@ fn test_simple() {
 }
 
 // Without `--fuzz` the fuzz binaries are still built, but they are not run.
-// With `--fuzz` every regular test and every fuzz target runs, and fuzz runs
+// With `--fuzz` every test and every fuzz target runs, and fuzz runs
 // carry no stamp/cache store.
 #[test]
 fn test_fuzz_targets_run_only_with_fuzz() {
@@ -1147,7 +1147,7 @@ fn test_fuzz_targets_run_only_with_fuzz() {
         cfg.fuzz_time,
     );
 
-    // Regular tests run as usual alongside the fuzz targets.
+    // Tests run as usual alongside the fuzz targets.
     let run_tests: Vec<&Task> = tasks
         .iter()
         .filter(|t| matches!(t.command, Some(Command::RunTest(_))))

@@ -15,7 +15,7 @@
 #   rustup component add rust-src rustfmt clippy --toolchain nightly
 #   rustup target add x86_64-unknown-linux-musl --toolchain nightly
 #
-# Before building, this runs develop.sh, including the fuzz tests. The fuzz
+# Before building, this runs develop.sh, including the fuzz targets. The fuzz
 # pass uses the default runtime configured in develop.sh, so it additionally
 # needs cargo-hfuzz ("cargo install honggfuzz"), GNU parallel, and honggfuzz's
 # build dependencies (binutils, libunwind and liblzma development files).

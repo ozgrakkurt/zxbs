@@ -423,7 +423,7 @@ impl LinkBinary {
     }
 }
 
-// Run a regular test and create the stamp file if the test succeeds.
+// Run a test and create the stamp file if the test succeeds.
 // Also passes the $ZX_TEST and $ZX_PARENT_PID env variables to the test binary
 // while running it.
 pub struct RunTest {
@@ -479,7 +479,7 @@ impl RunTest {
     }
 }
 
-// Run a fuzz test. Fuzz runs are never cached: there is no stamp file, so a
+// Run a fuzz target. Fuzz runs are never cached: there is no stamp file, so a
 // successful run leaves no artifact behind and the target runs again on the
 // next `test` invocation with the `--fuzz` flag.
 //
@@ -522,7 +522,7 @@ impl RunFuzz {
         if !output.status.success() {
             let stderr = String::from_utf8(output.stderr).unwrap();
             eprintln!(
-                "Running a fuzz test failed. Command:\n\t{}\nStatus: {}\nStdErr:\n{}\n",
+                "Running a fuzz target failed. Command:\n\t{}\nStatus: {}\nStdErr:\n{}\n",
                 self.print(),
                 output.status,
                 stderr,

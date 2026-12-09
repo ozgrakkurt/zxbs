@@ -196,7 +196,7 @@ pub fn create_build_directories(
 
     join_set.join_all();
 
-    // Level 3: regular test stamps and persistent fuzz target directories.
+    // Level 3: test stamps and persistent fuzz target directories.
     for (entry_idx, &entry_name_idx) in info.name.iter().enumerate() {
         let entry_name = interner.get(entry_name_idx);
         let test_stamp_path = entries_build_path

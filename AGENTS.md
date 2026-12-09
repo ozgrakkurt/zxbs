@@ -22,7 +22,7 @@ The build system itself is a normal Cargo project: Rust edition 2024, nightly pi
 - Only change what the task needs. Treat unfamiliar uncommitted changes as user work.
 - Keep `README.md` in sync for user-visible changes: CLI flags and defaults, project layout, directory layout, behavior, requirements, and workflow.
 - In documentation, describe only the current behavior. Never mention that a feature, flag, workflow, or dependency was removed or existed previously.
-- Do not add unit tests inside `src/`. Regular tests live in `tests/` and fuzz targets live in `fuzz/fuzz_targets/`; `src/lib.rs` exports the modules so private functions can still be tested.
+- Do not add unit tests inside `src/`. Tests live in `tests/` and fuzz targets live in `fuzz/fuzz_targets/`; `src/lib.rs` exports the modules so private functions can still be tested.
 - Follow the existing error style: most build-path code panics with a useful message, while parsing/validation logic has a panic-free `try_*` variant returning `Result<_, String>` or `Result<_, ()>`. Complex code should have a `Result`-returning implementation plus a thin panicking wrapper.
 - Comments explain *why* and record non-obvious invariants. Update them when behavior changes. The implementation walkthrough starts at `src/main.rs`.
 
@@ -80,7 +80,7 @@ The build system itself is a normal Cargo project: Rust edition 2024, nightly pi
 
 - A *basic hash* is `hash_ordered(&[source_path_bytes, file_contents])`.
 - A *deep hash* aggregates the base hash, the source's basic hash, the deep hashes of imported modules/entries, and deterministic domain markers. `clang-scan-deps` results are cached under `mix_hashes(mix_hashes(base_hash, basic_hash), hash_bytes(b"clang-scan-deps-marker"))`.
-- Module object hashes are the module PCM hash mixed with `b"object"`. `.cc` object hashes are the source basic hash mixed with the entry PCM hash. Emitted assembly hashes mix the object hash with `b"assembly"`. Assembly source object hashes mix the base hash and the source basic hash with `b"assembly source object"`. Executable hashes mix the object hash with the link base hash. Test and fuzz executables use that same object/link composition; only regular test stamp hashes additionally mix the executable hash with `b"stamp"`, because fuzz runs are not cached.
+- Module object hashes are the module PCM hash mixed with `b"object"`. `.cc` object hashes are the source basic hash mixed with the entry PCM hash. Emitted assembly hashes mix the object hash with `b"assembly"`. Assembly source object hashes mix the base hash and the source basic hash with `b"assembly source object"`. Executable hashes mix the object hash with the link base hash. Test and fuzz executables use that same object/link composition; only test stamp hashes additionally mix the executable hash with `b"stamp"`, because fuzz runs are not cached.
 - Use `hash_ordered()` for sequences and `UnorderedHashCombiner` for order-independent sets. Use `mix_hashes()` for pairs. Mix a fixed marker when combining domains so hashes cannot collide across artifact kinds.
 - `Hash` is `u128` (xxh3-128). Prefer `crate::hash::{HashMap, HashSet}` for hot maps and sets.
 - Any configuration that changes compiler or linker output must be represented in `cxxflags`/`asmflags`/`ldflags` (they are hashed automatically) or explicitly added to `base_hash::hash_flags()`. Adding an output-affecting flag without updating the hash causes stale-cache bugs.
@@ -129,8 +129,8 @@ The integration tests in `tests/end_to_end.rs` and `tests/plan.rs` compile C++ f
 - A `.cppm` file may import sibling submodules with `import :name;` and the root modules of direct dependencies, but not its own entry's root module.
 - Targets are built with `--target=x86_64-linux-none`, `-nostdlib++`, `-nostdlib`, and `-nostdinc`. There are no standard headers and no macros except build-system/compiler definitions such as `ZX_DEV`, `ZX_DEBUG_INFO`, and `ZX_FUZZ`.
 - Programs must provide required runtime pieces themselves (`_start`, `memcpy`, `memcmp`, `strlen`, and similar as needed).
-- A test is successful when its executable exits with status `0`. Regular tests must be deterministic because successful runs are cached.
-- Fuzz tests are `.cc` files under an entry's `fuzz/` folder and are expected to use the `ZX_FUZZ` macro to decide whether to do actual fuzzing. Fuzz binaries are always built but only run by the `test` subcommand with the `--fuzz` flag, must terminate within the time given by `ZX_FUZZ_TIME`, and are never cached. `ZX_FUZZ_PATH` points to a persistent per-fuzz-target directory for corpora/crash inputs.
+- A test is successful when its executable exits with status `0`. Tests must be deterministic because successful runs are cached.
+- Fuzz targets are `.cc` files under an entry's `fuzz/` folder and are expected to use the `ZX_FUZZ` macro to decide whether to do actual fuzzing. Fuzz binaries are always built but only run by the `test` subcommand with the `--fuzz` flag, must terminate within the time given by `ZX_FUZZ_TIME`, and are never cached. `ZX_FUZZ_PATH` points to a persistent per-fuzz-target directory for corpora/crash inputs.
 - `--fuzz` enables clang sanitizer coverage (`trace-pc-guard`, `trace-cmp`, `trace-div`, `indirect-calls`, and `stack-depth` with a stack-depth callback minimum of 16). There is no compiler runtime, so fixtures that are built or run with `--fuzz` must provide the matching `__sanitizer_cov_*` callbacks themselves; the `base` fixture in `tests/make_folders/` defines them and its fuzz target exercises every enabled instrumentation kind.
 - Functions are not inlined across source files unless marked `inline`; headers and exported macros are not supported.
 

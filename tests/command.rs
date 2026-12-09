@@ -165,8 +165,8 @@ fn test_command_kind_and_print() {
     }
 }
 
-// `RunTest` marks the child as a regular test and passes the zxbs PID. Fuzz
-// variables are not defined for regular tests.
+// `RunTest` marks the child as a test and passes the zxbs PID. Fuzz
+// variables are not defined for tests.
 #[test]
 fn test_run_test_sets_env() {
     let folder = TempDir::new();
@@ -216,7 +216,7 @@ fn test_run_test_sets_env() {
 }
 
 // `RunFuzz` passes the per-target fuzz directory, the fuzz time and the zxbs
-// PID. It is not a regular test, so `ZX_TEST` stays undefined, and it writes
+// PID. It is not a test, so `ZX_TEST` stays undefined, and it writes
 // no stamp.
 #[test]
 fn test_run_fuzz_sets_env() {

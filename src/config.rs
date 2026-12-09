@@ -41,7 +41,7 @@ pub struct Config {
     /// Whether compiler fuzz instrumentation and `-DZX_FUZZ` are enabled, and
     /// whether fuzz targets are run by the `test` subcommand.
     pub fuzz: bool,
-    /// Number of seconds fuzz test binaries are given to run. Passed to the
+    /// Number of seconds fuzz targets are given to run. Passed to the
     /// fuzz binary as `ZX_FUZZ_TIME`.
     pub fuzz_time: u64,
     /// Emit annotated assembly (`.s`) next to library, binary, test and fuzz
