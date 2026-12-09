@@ -84,7 +84,7 @@ Available flags are:
 - `--opt-level=<level>`. This is directly passed to the c++ compiler via the `-O` flag. Defaults to `0`.
 - `--[no-]dev-mode`. Enables or disables the `-DZX_DEV` definition passed into the c++ code. Defaults to enabled. Intended to toggle extra assertions and safeguards.
 - `--[no-]debug-info`. Enables or disables debug info generation via c++ compiler flags like `-g`. Defaults to enabled. This also toggles frame pointer omittance and the `-DZX_DEBUG_INFO` macro.
-- `--[no-]fuzz`. Enables or disables compiler instrumentation for fuzzing, the `-DZX_FUZZ` define passed into the c++ code. `test` subcommand also runs the fuzz targets if this flag is enabled. Defaults to disabled.
+- `--[no-]fuzz`. Enables or disables compiler instrumentation for fuzzing and the `-DZX_FUZZ` define passed into the c++ code. `test` subcommand also runs the fuzz targets if this flag is enabled. Defaults to disabled.
 - `--fuzz-time=<seconds>`. Time hint in seconds passed to each fuzz target as `ZX_FUZZ_TIME`. `zxbs` does not enforce it. Requires `--fuzz`. Defaults to `2`.
 - `--src-dir=<path>`. Path to the source directory. Defaults to `src`.
 - `--build-dir=<path>`. Path to build output directory. Defaults to `build`.
