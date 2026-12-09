@@ -1448,9 +1448,10 @@ fn construct_entry_deep_hash(
     // hash for lib output of this entry.
 
     // lib
-    let mut lib_hashes = Vec::with_capacity(info.lib[entry_idx].len());
-    let mut lib_asm_hashes = Vec::with_capacity(info.lib[entry_idx].len());
-    for &lib_part_name in info.lib[entry_idx].iter() {
+    let lib_info = &info.lib[entry_idx];
+    let mut lib_hashes = Vec::with_capacity(lib_info.len());
+    let mut lib_asm_hashes = Vec::with_capacity(lib_info.len());
+    for &lib_part_name in lib_info.iter() {
         let path = config
             .src_path
             .join(entry_name)
@@ -1471,8 +1472,9 @@ fn construct_entry_deep_hash(
     // Assembler sources are part of the entry's static library like the lib
     // objects. Their objects depend only on the source file and the build
     // configuration, not on the module interfaces.
-    let mut asm_hashes = Vec::with_capacity(info.asm[entry_idx].len());
-    for &asm_part_name in info.asm[entry_idx].iter() {
+    let asm_info = &info.asm[entry_idx];
+    let mut asm_hashes = Vec::with_capacity(asm_info.len());
+    for &asm_part_name in asm_info.iter() {
         let path = config
             .src_path
             .join(entry_name)
@@ -1532,7 +1534,7 @@ fn construct_entry_deep_hash(
     let mut test_exe_hashes = Vec::with_capacity(test_info.len());
     let mut test_stamp_hashes = Vec::with_capacity(test_info.len());
 
-    for &test_name in info.test[entry_idx].iter() {
+    for &test_name in test_info.iter() {
         let path = config
             .src_path
             .join(entry_name)
@@ -1569,7 +1571,7 @@ fn construct_entry_deep_hash(
     let mut fuzz_asm_hashes = Vec::with_capacity(fuzz_info.len());
     let mut fuzz_exe_hashes = Vec::with_capacity(fuzz_info.len());
 
-    for &fuzz_name in info.fuzz[entry_idx].iter() {
+    for &fuzz_name in fuzz_info.iter() {
         let path = config
             .src_path
             .join(entry_name)
@@ -1599,7 +1601,7 @@ fn construct_entry_deep_hash(
     let mut bin_asm_hashes = Vec::with_capacity(bin_info.len());
     let mut bin_exe_hashes = Vec::with_capacity(bin_info.len());
 
-    for &bin_name in info.bin[entry_idx].iter() {
+    for &bin_name in bin_info.iter() {
         let path = config
             .src_path
             .join(entry_name)
