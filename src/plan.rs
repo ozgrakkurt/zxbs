@@ -50,8 +50,8 @@ pub fn should_run_binary(
 }
 
 // Plan the tasks that produce the annotated assembly (`.s`) for a library,
-// binary or test object file. The assembly file goes next to the object file
-// and is cached like any other artifact.
+// binary, test or fuzz object file. The assembly file goes next to the object
+// file and is cached like any other artifact.
 fn plan_asm_build(
     config: &Config,
     copy_pool: &'static CopyPool,

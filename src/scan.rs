@@ -835,7 +835,7 @@ pub fn scan(
     let entry_names = entry_names;
     let entry_name_map = entry_name_map;
 
-    // List each entry's mod/lib/asm/test/bin folders and read its deps
+    // List each entry's mod/lib/asm/test/fuzz/bin folders and read its deps
     // file.
     let mut listing_join_set: JoinSet<ListingResult> = JoinSet::new();
 

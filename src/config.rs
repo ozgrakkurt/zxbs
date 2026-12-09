@@ -44,8 +44,8 @@ pub struct Config {
     /// Number of seconds fuzz test binaries are given to run. Passed to the
     /// fuzz binary as `ZX_FUZZ_TIME`.
     pub fuzz_time: u64,
-    /// Emit annotated assembly (`.s`) next to library, binary and test object
-    /// files. Module object files are not included.
+    /// Emit annotated assembly (`.s`) next to library, binary, test and fuzz
+    /// object files. Module object files are not included.
     pub emit_asm: bool,
 }
 
