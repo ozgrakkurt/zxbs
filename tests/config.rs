@@ -46,8 +46,7 @@ fn test_default_flag_values() {
     assert!(has_flag(cfg.cxxflags, "-DZX_DEV"));
     assert!(has_flag(cfg.cxxflags, "-g1"));
     assert!(!has_flag(cfg.cxxflags, "-DZX_FUZZ"));
-    assert!(!has_flag(cfg.cxxflags, "-DZX_FUZZ_UNLIMITED"));
-    assert!(!cfg.fuzz_unlimited);
+    assert_eq!(cfg.fuzz_time, 2);
     assert!(!cfg.emit_asm);
 
     // Unwinding via eh_frame is never used, regardless of debug info.
@@ -73,7 +72,6 @@ fn test_default_flag_values() {
     assert!(has_flag(cfg.asmflags, "-DZX_DEV"));
     assert!(has_flag(cfg.asmflags, "-DZX_DEBUG_INFO"));
     assert!(!has_flag(cfg.asmflags, "-DZX_FUZZ"));
-    assert!(!has_flag(cfg.asmflags, "-DZX_FUZZ_UNLIMITED"));
     assert!(!has_flag(cfg.asmflags, "-std=c++23"));
 
     // These are compile-time features. They must stay in `cxxflags` even though
@@ -181,25 +179,41 @@ fn test_fuzz_flags() {
     let cfg = Config::parse_config(flags(&[("--fuzz", None)]));
     assert!(has_flag(cfg.cxxflags, "-DZX_FUZZ"));
     assert!(has_flag(cfg.cxxflags, "-fsanitize-coverage=trace-pc-guard"));
-    assert!(!has_flag(cfg.cxxflags, "-DZX_FUZZ_UNLIMITED"));
     assert!(has_flag(cfg.asmflags, "-DZX_FUZZ"));
-    assert!(!has_flag(cfg.asmflags, "-DZX_FUZZ_UNLIMITED"));
     assert!(!has_flag(
         cfg.asmflags,
         "-fsanitize-coverage=trace-pc-guard"
     ));
-    assert!(!cfg.fuzz_unlimited);
-
-    let cfg = Config::parse_config(flags(&[("--fuzz", None), ("--fuzz-unlimited", None)]));
-    assert!(has_flag(cfg.cxxflags, "-DZX_FUZZ_UNLIMITED"));
-    assert!(has_flag(cfg.asmflags, "-DZX_FUZZ_UNLIMITED"));
-    assert!(cfg.fuzz_unlimited);
 }
 
 #[test]
-#[should_panic(expected = "fuzz-unlimited")]
-fn test_fuzz_unlimited_requires_fuzz() {
-    Config::parse_config(flags(&[("--fuzz-unlimited", None)]));
+fn test_fuzz_time_flag() {
+    let cfg = Config::parse_config(HashMap::default());
+    assert_eq!(cfg.fuzz_time, 2);
+
+    let cfg = Config::parse_config(flags(&[("--fuzz", None), ("--fuzz-time", Some("10"))]));
+    assert_eq!(cfg.fuzz_time, 10);
+
+    let cfg = Config::parse_config(flags(&[("--fuzz", None), ("--fuzz-time", Some("0"))]));
+    assert_eq!(cfg.fuzz_time, 0);
+}
+
+#[test]
+#[should_panic(expected = "--fuzz-time without --fuzz")]
+fn test_fuzz_time_without_fuzz_is_rejected() {
+    Config::parse_config(flags(&[("--fuzz-time", Some("10"))]));
+}
+
+#[test]
+#[should_panic(expected = "Expected a value for flag `--fuzz-time`")]
+fn test_fuzz_time_flag_without_a_value_is_rejected() {
+    Config::parse_config(flags(&[("--fuzz", None), ("--fuzz-time", None)]));
+}
+
+#[test]
+#[should_panic(expected = "Expected a non-negative integer for flag `--fuzz-time`")]
+fn test_fuzz_time_flag_rejects_invalid_values() {
+    Config::parse_config(flags(&[("--fuzz", None), ("--fuzz-time", Some("soon"))]));
 }
 
 #[test]
@@ -394,27 +408,18 @@ fn test_parse_cli_args() {
     assert!(cfg.cxxflags.contains(&"-O2"));
 }
 
-// Running every fuzz target forever is not a valid combination, so `test`
-// without a specific target must reject --fuzz-unlimited.
+// `--fuzz-time` is a plain value flag that can be combined with the `test`
+// subcommand.
 #[test]
-#[should_panic(expected = "--fuzz-unlimited is not allowed")]
-fn test_test_all_rejects_fuzz_unlimited() {
-    Config::parse_cli_args(
-        &mut ["--fuzz", "--fuzz-unlimited", "test"]
-            .map(str::to_owned)
-            .into_iter(),
-    );
-}
-
-// A specific test target is fine though: only one fuzz target runs.
-#[test]
-fn test_specific_test_allows_fuzz_unlimited() {
-    let (_, sc) = Config::parse_cli_args(
-        &mut ["--fuzz", "--fuzz-unlimited", "test", "base:memcmp"]
+fn test_parse_cli_args_with_fuzz_time() {
+    let (cfg, sc) = Config::parse_cli_args(
+        &mut ["--fuzz", "--fuzz-time=7", "test", "base:memcmp"]
             .map(str::to_owned)
             .into_iter(),
     );
 
+    assert_eq!(cfg.fuzz_time, 7);
+    assert!(cfg.cxxflags.contains(&"-DZX_FUZZ"));
     assert_eq!(
         sc,
         Subcommand::Test {

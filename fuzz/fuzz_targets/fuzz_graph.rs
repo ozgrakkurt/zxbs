@@ -31,7 +31,7 @@ fn config() -> &'static Config {
         src_path: Path::new("/src"),
         cache_path: Path::new("/cache"),
         time_trace: false,
-        fuzz_unlimited: false,
+        fuzz_time: 2,
         emit_asm: false,
     })
 }

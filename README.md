@@ -85,8 +85,7 @@ Available flags are:
 - `--[no-]dev-mode`. Enables or disables the `-DZX_DEV` definition passed into the c++ code. Defaults to enabled. Intended to toggle extra assertions and safeguards.
 - `--[no-]debug-info`. Enables or disables debug info generation via c++ compiler flags like `-g`. Defaults to enabled. This also toggles frame pointer omittance and the `-DZX_DEBUG_INFO` macro.
 - `--[no-]fuzz`. Enables or disables compiler instrumentation for fuzzing and also controls the `-DZX_FUZZ` define passed into the c++ code. Defaults to disabled.
-- `--[no-]fuzz-unlimited`. Enables or disables the `-DZX_FUZZ_UNLIMITED` define passed into c++ code. This is intended to control whether if fuzz tests will run indefinitely
-      or they will terminate after some time. Defaults to disabled.
+- `--fuzz-time=<seconds>`. Number of seconds each fuzz test binary is allowed to run. Passed to the fuzz binary as `ZX_FUZZ_TIME`. Requires `--fuzz`. Defaults to `2`.
 - `--src-dir=<path>`. Path to the source directory. Defaults to `src`.
 - `--build-dir=<path>`. Path to build output directory. Defaults to `build`.
 - `--[no-]time-trace`. Enables or disables the build time profiling. Disabled by default.
@@ -207,16 +206,11 @@ If a test fails, the build system will log the `STDERR` of the test executable i
 
 Fuzz tests are expected to be implemented as regular tests (as a `.cc` file under the `test` folder).
 
-Only difference is that they are expected to be controlled by `ZX_FUZZ` and `ZX_FUZZ_UNLIMITED` macro definitions.
+Only difference is that they are expected to be controlled by the `ZX_FUZZ` macro definition.
 
 A fuzz test is expected to not do actual fuzzing unless the `ZX_FUZZ` macro is defined.
 
-Fuzz tests are expected to take a limited amount of time unless the `ZX_FUZZ_UNLIMITED` macro is defined.
-
-*Warning:* We run the fuzz tests as regular tests and we have a concurrency limit on any number of tests running at a time. So if fuzz tests take
-infinite time and there are more fuzz tests than the threads count of the CPU, then the test command will run forever and not even start some of the fuzz tests.
-It is on the implementer to make sure fuzz tests terminate after some time unless `ZX_FUZZ_UNLIMITED` macro is defined. The build system makes sure the
-`ZX_FUZZ_UNLIMITED` macro can only be defined when a specific test target is passed to the `test` subcommand so only that fuzz test will be running.
+Fuzz tests are expected to terminate within the time granted by `--fuzz-time`.
 
 Using the `--fuzz` flag also enables the `-fsanitize-coverage=trace-pc-guard` on clang so that can be used to access the coverage for implementing fuzz engines.
 The fuzz engine implementation is expected to hook into the clang sanitizer coverage to get this information as described in the [clang SanitizerCoverage documentation](https://clang.llvm.org/docs/SanitizerCoverage.html).
@@ -246,8 +240,8 @@ a `memmove` implementation.
 ## Assembly Sources
 
 An entry may have an `asm` folder containing `.s` files. Each file is compiled with the configured `--cxx` driver using assembly-specific flags and
-the resulting object file is archived into the entry's static library. The build system definitions (`ZX_DEV`, `ZX_DEBUG_INFO`, `ZX_FUZZ` and
-`ZX_FUZZ_UNLIMITED`) are passed to assembly compilation too.
+the resulting object file is archived into the entry's static library. The build system definitions (`ZX_DEV`, `ZX_DEBUG_INFO` and
+`ZX_FUZZ`) are passed to assembly compilation too.
 
 ## Assembly Output
 
