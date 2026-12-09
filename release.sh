@@ -10,12 +10,12 @@
 #
 # The repository pins nightly in rust-toolchain.toml. This additionally
 # requires the rust-src, rustfmt and clippy components plus the musl target.
-# rustfmt and clippy are needed because develop.sh lints and formats the fuzz
-# crate with nightly:
+# rustfmt and clippy are needed because develop.sh formats and lints the fuzz
+# crate:
 #   rustup component add rust-src rustfmt clippy --toolchain nightly
 #   rustup target add x86_64-unknown-linux-musl --toolchain nightly
 #
-# Before building, this runs develop.sh, including the fuzz tests. The fuzz
+# Before building, this runs develop.sh, including the fuzz targets. The fuzz
 # pass uses the default runtime configured in develop.sh, so it additionally
 # needs cargo-hfuzz ("cargo install honggfuzz"), GNU parallel, and honggfuzz's
 # build dependencies (binutils, libunwind and liblzma development files).
@@ -53,7 +53,7 @@ export RUSTFLAGS
 # Fat LTO lets LLVM optimize across crate and std boundaries in the final
 # binary. Enable it here instead of in Cargo.toml so the regular release test
 # build stays fast.
-exec cargo +nightly build --release --locked \
+exec cargo build --release --locked \
     --config 'profile.release.lto="fat"' \
     -Z build-std=std,panic_abort \
     -Z build-std-features=backtrace-trace-only \

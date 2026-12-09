@@ -112,6 +112,8 @@ pub fn format(thread_pool: &ThreadPool, clang_format: &'static str, src_path: &P
         scan_subfolder_join_set.spawn(thread_pool, move || scan_subfolder("cc", &p));
         let p = path.join("test");
         scan_subfolder_join_set.spawn(thread_pool, move || scan_subfolder("cc", &p));
+        let p = path.join("fuzz");
+        scan_subfolder_join_set.spawn(thread_pool, move || scan_subfolder("cc", &p));
     }
 
     let mut fmt_join_set: JoinSet<()> = JoinSet::new();

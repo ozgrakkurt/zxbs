@@ -5,7 +5,7 @@
 // It follows the graph of dependencies between the tasks to make sure everything runs in order.
 //
 // Parallelizes based on the core count of the CPU because majority of the tasks we expect to run here are CPU intensive.
-// Like compilation, linking, running a fuzz test etc.
+// Like compilation, linking, running a fuzz target etc.
 //
 // It uses the Command abstraction which encapsulates anything we want to do into a single interface so the implementation here doesn't
 // have to care about what specific task it is executing, it can just focus on executing the dependency graph right.

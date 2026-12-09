@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use zxbs::command::{
     ArchiveLib, CacheLoad, CacheStore, Command, CommandKind, CompileAsmToObject, CompileModule,
-    CompileToAssembly, CompileToObject, LinkBinary, RunBinary, RunTest, TestCmd,
+    CompileToAssembly, CompileToObject, LinkBinary, RunBinary, RunFuzz, RunTest, TestCmd,
 };
 use zxbs::copy_pool::CopyPool;
 use zxbs::hash::{Hash, hash_bytes};
@@ -112,10 +112,19 @@ fn make_commands() -> Vec<(Command, CommandKind, &'static str)> {
                 parent_pid: 1234,
                 stamp_hash: 7,
                 stamp_path: "@stamp@",
-                fuzz_path: "fuzz",
             }),
             CommandKind::RunTest,
             "RUN_TEST test_bin",
+        ),
+        (
+            Command::RunFuzz(RunFuzz {
+                path: "fuzz_bin",
+                parent_pid: 1234,
+                fuzz_path: "fuzz",
+                fuzz_time: 2,
+            }),
+            CommandKind::RunFuzz,
+            "RUN_FUZZ fuzz_bin",
         ),
         (
             Command::CacheLoad(CacheLoad {
@@ -156,20 +165,22 @@ fn test_command_kind_and_print() {
     }
 }
 
-// `RunTest` passes the per-test fuzz directory and the zxbs PID to the child
-// process through the `ZX_FUZZ_PATH` and `ZX_PARENT_PID` environment variables.
+// `RunTest` marks the child as a test and passes the zxbs PID. Fuzz
+// variables are not defined for tests.
 #[test]
 fn test_run_test_sets_env() {
     let folder = TempDir::new();
     let script = folder.join("write-env.sh");
-    let fuzz_output = folder.join("fuzz-path.txt");
+    let test_output = folder.join("test-env.txt");
+    let fuzz_time_output = folder.join("fuzz-time.txt");
     let parent_output = folder.join("parent-pid.txt");
 
     std::fs::write(
         &script,
         format!(
-            "#!/bin/sh\nprintf '%s' \"$ZX_FUZZ_PATH\" > '{}'\nprintf '%s' \"$ZX_PARENT_PID\" > '{}'\n",
-            fuzz_output.display(),
+            "#!/bin/sh\nprintf '%s' \"$ZX_TEST\" > '{}'\nprintf '%s' \"$ZX_FUZZ_TIME\" > '{}'\nprintf '%s' \"$ZX_PARENT_PID\" > '{}'\n",
+            test_output.display(),
+            fuzz_time_output.display(),
             parent_output.display(),
         ),
     )
@@ -179,8 +190,6 @@ fn test_run_test_sets_env() {
     permissions.set_mode(0o755);
     std::fs::set_permissions(&script, permissions).unwrap();
 
-    let fuzz_path = folder.join("build/fuzz/base/memcmp");
-    std::fs::create_dir_all(&fuzz_path).unwrap();
     let stamp_path = folder.join("stamp");
 
     let stamp_hash: Hash = 7;
@@ -191,14 +200,11 @@ fn test_run_test_sets_env() {
         parent_pid,
         stamp_hash,
         stamp_path: static_str(&stamp_path),
-        fuzz_path: static_str(&fuzz_path),
     }
     .run();
 
-    assert_eq!(
-        std::fs::read_to_string(&fuzz_output).unwrap(),
-        fuzz_path.to_str().unwrap()
-    );
+    assert_eq!(std::fs::read_to_string(&test_output).unwrap(), "1");
+    assert_eq!(std::fs::read_to_string(&fuzz_time_output).unwrap(), "");
     assert_eq!(
         std::fs::read_to_string(&parent_output).unwrap(),
         parent_pid.to_string()
@@ -206,6 +212,63 @@ fn test_run_test_sets_env() {
     assert_eq!(
         std::fs::read(&stamp_path).unwrap(),
         stamp_hash.to_le_bytes()
+    );
+}
+
+// `RunFuzz` passes the per-target fuzz directory, the fuzz time hint and the
+// zxbs PID. It is not a test, so `ZX_TEST` stays undefined, and it writes
+// no stamp.
+#[test]
+fn test_run_fuzz_sets_env() {
+    let folder = TempDir::new();
+    let script = folder.join("write-env.sh");
+    let fuzz_path_output = folder.join("fuzz-path.txt");
+    let fuzz_time_output = folder.join("fuzz-time.txt");
+    let test_output = folder.join("test-env.txt");
+    let parent_output = folder.join("parent-pid.txt");
+
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nprintf '%s' \"$ZX_FUZZ_PATH\" > '{}'\nprintf '%s' \"$ZX_FUZZ_TIME\" > '{}'\nprintf '%s' \"$ZX_TEST\" > '{}'\nprintf '%s' \"$ZX_PARENT_PID\" > '{}'\n",
+            fuzz_path_output.display(),
+            fuzz_time_output.display(),
+            test_output.display(),
+            parent_output.display(),
+        ),
+    )
+    .unwrap();
+
+    let mut permissions = std::fs::metadata(&script).unwrap().permissions();
+    permissions.set_mode(0o755);
+    std::fs::set_permissions(&script, permissions).unwrap();
+
+    let fuzz_path = folder.join("build/fuzz/base/fuzz_target");
+    std::fs::create_dir_all(&fuzz_path).unwrap();
+
+    let fuzz_time: u64 = 7;
+    let parent_pid: u32 = 1234;
+
+    RunFuzz {
+        path: static_str(&script),
+        parent_pid,
+        fuzz_path: static_str(&fuzz_path),
+        fuzz_time,
+    }
+    .run();
+
+    assert_eq!(
+        std::fs::read_to_string(&fuzz_path_output).unwrap(),
+        fuzz_path.to_str().unwrap()
+    );
+    assert_eq!(
+        std::fs::read_to_string(&fuzz_time_output).unwrap(),
+        fuzz_time.to_string()
+    );
+    assert_eq!(std::fs::read_to_string(&test_output).unwrap(), "");
+    assert_eq!(
+        std::fs::read_to_string(&parent_output).unwrap(),
+        parent_pid.to_string()
     );
 }
 

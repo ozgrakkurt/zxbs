@@ -89,13 +89,14 @@ fn test_empty() {
     assert!(info.asm.is_empty());
     assert!(info.bin.is_empty());
     assert!(info.test.is_empty());
+    assert!(info.fuzz.is_empty());
     assert!(info.deps.is_empty());
     assert!(info.basic_hash.is_empty());
 
     // An empty tree has nothing to build or run, but the subcommands that
     // don't name a target are still accepted.
     let mut interner = Interner::new();
-    info.check_subcommand(&mut interner, &Subcommand::TestAll);
+    info.check_subcommand(&mut interner, &Subcommand::Test);
     info.check_subcommand(&mut interner, &Subcommand::Build);
 }
 
@@ -173,6 +174,9 @@ fn check_baselib_info(info: &BuildInfo, interner: &mut Interner) {
         assert!(info.test[i].contains(&interner.insert(name)));
     }
 
+    assert_eq!(info.fuzz[i].len(), 1);
+    assert!(info.fuzz[i].contains(&interner.insert("fuzz_target")));
+
     assert!(info.deps[i].is_empty());
 }
 
@@ -235,6 +239,8 @@ fn check_iolib_info(info: &BuildInfo, interner: &mut Interner) {
         assert!(info.test[i].contains(&interner.insert(name)));
     }
 
+    assert!(info.fuzz[i].is_empty());
+
     assert_eq!(info.deps[i], &[interner.insert("base")]);
 }
 
@@ -269,6 +275,7 @@ fn check_myapp_info(info: &BuildInfo, interner: &mut Interner) {
     }
 
     assert!(info.test[i].is_empty());
+    assert!(info.fuzz[i].is_empty());
 
     for name in ["base", "io"] {
         assert!(info.deps[i].contains(&interner.insert(name)));
@@ -317,7 +324,7 @@ fn check_modules(
     assert_eq!(&mod_dep_matrix, &info.mod_dep_matrix[eidx]);
 }
 
-// Check the list of parts in one of the lib/bin/test folders of an entry.
+// Check the list of parts in one of the lib/bin/test/fuzz folders of an entry.
 fn check_part_list(list: &[Str], interner: &mut Interner, expected: &[&'static str]) {
     assert_eq!(list.len(), expected.len());
     for &name in expected {
@@ -364,6 +371,7 @@ fn check_all_basic_hashes(
             ("asm", "s"),
             ("bin", "cc"),
             ("test", "cc"),
+            ("fuzz", "cc"),
         ] {
             let (folder, ext) = folder_and_ext;
 
@@ -373,6 +381,7 @@ fn check_all_basic_hashes(
                 "asm" => info.asm[i].iter().map(|&p| interner.get(p)).collect(),
                 "bin" => info.bin[i].iter().map(|&p| interner.get(p)).collect(),
                 "test" => info.test[i].iter().map(|&p| interner.get(p)).collect(),
+                "fuzz" => info.fuzz[i].iter().map(|&p| interner.get(p)).collect(),
                 _ => unreachable!(),
             };
 
@@ -404,23 +413,17 @@ fn test_simple() {
     assert_eq!(info.asm.len(), 3);
     assert_eq!(info.bin.len(), 3);
     assert_eq!(info.test.len(), 3);
+    assert_eq!(info.fuzz.len(), 3);
     assert_eq!(info.deps.len(), 3);
 
     check_baselib_info(&info, &mut interner);
     check_iolib_info(&info, &mut interner);
     check_myapp_info(&info, &mut interner);
 
-    check_all_basic_hashes(&info, &interner, tree.cfg.src_path.to_str().unwrap(), 23);
+    check_all_basic_hashes(&info, &interner, tree.cfg.src_path.to_str().unwrap(), 24);
 
     // check_subcommand accepts every subcommand that refers to parts that
     // actually exist.
-    info.check_subcommand(
-        &mut interner,
-        &Subcommand::Test {
-            entry_name: "base".to_owned(),
-            test_name: "memcmp".to_owned(),
-        },
-    );
     info.check_subcommand(
         &mut interner,
         &Subcommand::RunBinary {
@@ -429,12 +432,12 @@ fn test_simple() {
             args: &[],
         },
     );
-    info.check_subcommand(&mut interner, &Subcommand::TestAll);
+    info.check_subcommand(&mut interner, &Subcommand::Test);
     info.check_subcommand(&mut interner, &Subcommand::Build);
 }
 
 // The subcommand arguments are checked against the scan results. Anything
-// that doesn't name an existing entry, binary or test must be reported.
+// that doesn't name an existing entry or binary must be reported.
 #[test]
 fn test_try_check_subcommand_errors() {
     let (_tree, info, mut interner) = make_tree(|src| {
@@ -447,30 +450,15 @@ fn test_try_check_subcommand_errors() {
     let err = info
         .try_check_subcommand(
             &mut interner,
-            &Subcommand::Test {
+            &Subcommand::RunBinary {
                 entry_name: "nosuch".to_owned(),
-                test_name: "whatever".to_owned(),
+                bin_name: "whatever".to_owned(),
+                args: &[],
             },
         )
         .unwrap_err();
     assert!(
         err.contains("an entry with this name wasn't found"),
-        "unexpected error: {}",
-        err
-    );
-
-    // The entry exists but the test doesn't.
-    let err = info
-        .try_check_subcommand(
-            &mut interner,
-            &Subcommand::Test {
-                entry_name: "base".to_owned(),
-                test_name: "nosuch".to_owned(),
-            },
-        )
-        .unwrap_err();
-    assert!(
-        err.contains("doesn't have a test named `nosuch`"),
         "unexpected error: {}",
         err
     );
@@ -533,13 +521,6 @@ fn test_more_trees() {
         check_deps(&info, &mut interner, i, &[]);
         check_all_basic_hashes(&info, &interner, tree.cfg.src_path.to_str().unwrap(), 9);
 
-        info.check_subcommand(
-            &mut interner,
-            &Subcommand::Test {
-                entry_name: "diamond".to_owned(),
-                test_name: "left".to_owned(),
-            },
-        );
         info.check_subcommand(
             &mut interner,
             &Subcommand::RunBinary {
@@ -634,7 +615,7 @@ fn test_optional_folders_and_deps() {
         std::fs::create_dir_all(&mod_path).unwrap();
         std::fs::write(mod_path.join("leaf.cppm"), "export module leaf;\n").unwrap();
 
-        // An entry with a deps file but no lib, bin or test folder.
+        // An entry with a deps file but no lib, bin, test or fuzz folder.
         let mod_path = src.join("app").join("mod");
         std::fs::create_dir_all(&mod_path).unwrap();
         std::fs::write(
@@ -673,6 +654,10 @@ fn test_optional_folders_and_deps() {
             "import parts;\nint main(void) { return 0; }\n",
         )
         .unwrap();
+
+        let fuzz_path = entry_path.join("fuzz");
+        std::fs::create_dir_all(&fuzz_path).unwrap();
+        std::fs::write(fuzz_path.join("probe.cc"), "import parts;\n").unwrap();
     });
 
     assert_eq!(info.map.len(), 4);
@@ -682,6 +667,7 @@ fn test_optional_folders_and_deps() {
     check_part_list(&info.lib[solo], &mut interner, &[]);
     check_part_list(&info.bin[solo], &mut interner, &[]);
     check_part_list(&info.test[solo], &mut interner, &[]);
+    check_part_list(&info.fuzz[solo], &mut interner, &[]);
     check_deps(&info, &mut interner, solo, &[]);
 
     let leaf = entry_index(&info, &mut interner, "leaf");
@@ -693,6 +679,7 @@ fn test_optional_folders_and_deps() {
     check_part_list(&info.lib[app], &mut interner, &[]);
     check_part_list(&info.bin[app], &mut interner, &[]);
     check_part_list(&info.test[app], &mut interner, &[]);
+    check_part_list(&info.fuzz[app], &mut interner, &[]);
     check_deps(&info, &mut interner, app, &["leaf"]);
 
     let parts = entry_index(&info, &mut interner, "parts");
@@ -701,10 +688,11 @@ fn test_optional_folders_and_deps() {
     check_part_list(&info.asm[parts], &mut interner, &["start"]);
     check_part_list(&info.bin[parts], &mut interner, &["tool"]);
     check_part_list(&info.test[parts], &mut interner, &["check"]);
+    check_part_list(&info.fuzz[parts], &mut interner, &["probe"]);
     check_deps(&info, &mut interner, parts, &[]);
 
-    // solo(1) + leaf(1) + app(1) + parts(5)
-    check_all_basic_hashes(&info, &interner, tree.cfg.src_path.to_str().unwrap(), 8);
+    // solo(1) + leaf(1) + app(1) + parts(6)
+    check_all_basic_hashes(&info, &interner, tree.cfg.src_path.to_str().unwrap(), 9);
 }
 
 fn make_entry_graph(interner: &mut Interner, names: &[&str]) -> (Vec<Str>, HashMap<Str, u32>) {

@@ -84,9 +84,8 @@ Available flags are:
 - `--opt-level=<level>`. This is directly passed to the c++ compiler via the `-O` flag. Defaults to `0`.
 - `--[no-]dev-mode`. Enables or disables the `-DZX_DEV` definition passed into the c++ code. Defaults to enabled. Intended to toggle extra assertions and safeguards.
 - `--[no-]debug-info`. Enables or disables debug info generation via c++ compiler flags like `-g`. Defaults to enabled. This also toggles frame pointer omittance and the `-DZX_DEBUG_INFO` macro.
-- `--[no-]fuzz`. Enables or disables compiler instrumentation for fuzzing and also controls the `-DZX_FUZZ` define passed into the c++ code. Defaults to disabled.
-- `--[no-]fuzz-unlimited`. Enables or disables the `-DZX_FUZZ_UNLIMITED` define passed into c++ code. This is intended to control whether if fuzz tests will run indefinitely
-      or they will terminate after some time. Defaults to disabled.
+- `--[no-]fuzz`. Enables or disables compiler instrumentation for fuzzing and the `-DZX_FUZZ` define passed into the c++ code. `test` subcommand also runs the fuzz targets if this flag is enabled. Defaults to disabled.
+- `--fuzz-time=<seconds>`. Time hint in seconds passed to each fuzz target as `ZX_FUZZ_TIME`. `zxbs` does not enforce it. Requires `--fuzz`. Defaults to `2`.
 - `--src-dir=<path>`. Path to the source directory. Defaults to `src`.
 - `--build-dir=<path>`. Path to build output directory. Defaults to `build`.
 - `--[no-]time-trace`. Enables or disables the build time profiling. Disabled by default.
@@ -94,7 +93,7 @@ Available flags are:
 
 Available subcommands are:
 - `run <entry_name:binary_name> [target_arg]*` -> Builds everything and runs the indicated binary target. The [target_arg]* list is passed through to the binary that is being run.
-- `test [entry_name:test_name]` -> Builds everything and runs the indicated test or runs all tests if there is no argument.
+- `test` -> Builds everything and runs all tests. Fuzz targets are built too, and are run as well when `--fuzz` is enabled.
 - `build` -> Just builds everything.
 - `fmt` -> Formats all of the source files using clang-format.
 - `clean` -> Deletes the build folder. This includes all build artifacts, the cache and fuzz files.
@@ -110,7 +109,7 @@ Regular C++ files use the `.cc` extension.
 Dependencies between parts (entries) of the project are specified with `deps` files.
 
 - A project consists of entries.
-- An entry consists of module (`mod`), library (`lib`), assembly (`asm`), test (`test`) and binary (`bin`) folders.
+- An entry consists of module (`mod`), library (`lib`), assembly (`asm`), test (`test`), fuzz (`fuzz`) and binary (`bin`) folders.
 - An entry may have a `deps` file which includes a newline separated list of names of entries that this entry depends on.
 - Module folder consists of `.cppm` files. Each file is expected to export a submodule named `<entry_name>:<module_file_name>`.
 - Module folder is expected to contain a module file named `<entry_name>.cppm` which is expected to define the root module `<entry_name>`. The root module is expected to import all submodules of that entry.
@@ -118,6 +117,7 @@ Dependencies between parts (entries) of the project are specified with `deps` fi
 - Assembly folder consists of `.s` files. Each file is compiled into an object file (`.o`) and archived into the entry's static library together with the library files.
 - Assembly files are plain assembly: they don't go through the C++ preprocessor or the module system.
 - Test folder consists of `.cc` files. Each file is compiled into an object file (`.o`) and linked to an executable file.
+- Fuzz folder consists of `.cc` files. Each file is compiled into an object file (`.o`) and linked to an executable file. Fuzz executables are built by the normal build pipeline, but only run by the `test` subcommand with the `--fuzz` flag.
 - Binary folder consists of `.cc` files. Each file is compiled into an object file (`.o`) and linked into an executable file.
 
 ### Source Directory
@@ -135,8 +135,10 @@ Dependencies between parts (entries) of the project are specified with `deps` fi
     │   └── <asm_file>.s
     ├── bin/                       # optional
     │   └── <binary_target_name>.cc
-    └── test/                      # optional
-        └── <test_name>.cc
+    ├── test/                      # optional
+    │   └── <test_name>.cc
+    └── fuzz/                      # optional
+        └── <fuzz_target_name>.cc
 ```
 
 ### Output Directory
@@ -159,15 +161,18 @@ Dependencies between parts (entries) of the project are specified with `deps` fi
 │   │       ├── bin/
 │   │       │   ├── <binary_target_name>.o
 │   │       │   └── <binary_target_name>
-│   │       └── test/
-│   │           ├── <test_name>.o
-│   │           ├── <test_name>
-│   │           └── @stamp@/
-│   │               └── <test_name>
+│   │       ├── test/
+│   │       │   ├── <test_name>.o
+│   │       │   ├── <test_name>
+│   │       │   └── @stamp@/
+│   │       │       └── <test_name>
+│   │       └── fuzz/
+│   │           ├── <fuzz_target_name>.o
+│   │           └── <fuzz_target_name>
 │   └── time_trace.json          # with --time-trace
-├── fuzz/                        # persistent per-test fuzz directories
+├── fuzz/                        # persistent per-fuzz-target directories
 │   └── <entry_name>/
-│       └── <test_name>/         # exposed as $ZX_FUZZ_PATH
+│       └── <fuzz_target_name>/  # exposed as $ZX_FUZZ_PATH
 ├── cache/                       # persistent cache
 └── lock                         # directory lock
 ```
@@ -180,7 +185,7 @@ If an entry `A` depends on another entry `B`, all `.cc` and `.cppm` files of `A`
 
 Imports of this form are *not* allowed: `import B:submodule;`. The module `B` should re-export all submodules of `B` intended to be public, so `import B:submodule` form should never be needed.
 
-Every executable output (binary or test) of `A` will be linked with all static library archives that are in the dependency chain. This includes the transitive dependencies
+Every executable output (binary, test or fuzz target) of `A` will be linked with all static library archives that are in the dependency chain. This includes the transitive dependencies
 that come from `B`. It also includes static library output of `A`.
 
 `.cc` files are allowed to `import A;` or `import B;`. They are not allowed to import transitive dependencies.
@@ -191,44 +196,48 @@ Both `.cc` and `.cppm` files are allowed to import direct dependencies of `A` us
 
 ## Tests
 
-Using the regular `test` subcommand without an argument runs all tests.
-
-If a specific `<entry>:<test>` is passed when using the `test` command, then only the specified test is run.
+The `test` subcommand runs all tests. With `--fuzz` it also runs all fuzz targets.
 
 Tests are expected to be regular binary files, the build system checks if the executable returns status code `0` to decide if a test succeeded.
 
-Tests run with the `ZX_PARENT_PID` environment variable set to the process ID of the `zxbs` process.
+Tests run with the `ZX_TEST=1` and `ZX_PARENT_PID` environment variables set. `ZX_PARENT_PID` is the process ID of the `zxbs` process.
 
 Successful tests are cached. So tests are expected to always be deterministic. Meaning they should always produce the same result.
 
 If a test fails, the build system will log the `STDERR` of the test executable into its own `STDERR`.
 
-## Fuzz Tests
+## Fuzz Targets
 
-Fuzz tests are expected to be implemented as regular tests (as a `.cc` file under the `test` folder).
+Fuzz targets are `.cc` files under the `fuzz` folder of an entry. They are compiled and linked into fuzz executables.
 
-Only difference is that they are expected to be controlled by `ZX_FUZZ` and `ZX_FUZZ_UNLIMITED` macro definitions.
+Fuzz executables are built by the `test`, `build`, and `run` subcommands, but they are only run by the `test` subcommand with the `--fuzz` flag. Use `zxbs --fuzz test` to build and run all fuzz targets.
 
-A fuzz test is expected to not do actual fuzzing unless the `ZX_FUZZ` macro is defined.
+`--fuzz` also enables clang's sanitizer coverage so the fuzz engine can access coverage information. It enables the `trace-pc-guard`, `trace-cmp`,
+`trace-div`, `indirect-calls` and `stack-depth` instrumentations:
 
-Fuzz tests are expected to take a limited amount of time unless the `ZX_FUZZ_UNLIMITED` macro is defined.
+```
+-fsanitize-coverage=trace-pc-guard,trace-cmp,trace-div,indirect-calls,stack-depth
+-fsanitize-coverage-stack-depth-callback-min=16
+```
 
-*Warning:* We run the fuzz tests as regular tests and we have a concurrency limit on any number of tests running at a time. So if fuzz tests take
-infinite time and there are more fuzz tests than the threads count of the CPU, then the test command will run forever and not even start some of the fuzz tests.
-It is on the implementer to make sure fuzz tests terminate after some time unless `ZX_FUZZ_UNLIMITED` macro is defined. The build system makes sure the
-`ZX_FUZZ_UNLIMITED` macro can only be defined when a specific test target is passed to the `test` subcommand so only that fuzz test will be running.
+The project must provide the matching sanitizer coverage callbacks itself because it is linked without libc or a compiler
+runtime: `__sanitizer_cov_trace_pc_guard_init`, `__sanitizer_cov_trace_pc_guard`, `__sanitizer_cov_trace_cmp1/2/4/8`,
+`__sanitizer_cov_trace_const_cmp1/2/4/8`, `__sanitizer_cov_trace_switch`, `__sanitizer_cov_trace_div4/8`,
+`__sanitizer_cov_trace_pc_indir` and `__sanitizer_cov_stack_depth`. Only the callbacks for the instrumentation that clang
+actually emits are required. The fuzz engine implementation is expected to hook into the clang sanitizer coverage as
+described in the [clang SanitizerCoverage documentation](https://clang.llvm.org/docs/SanitizerCoverage.html).
 
-Using the `--fuzz` flag also enables the `-fsanitize-coverage=trace-pc-guard` on clang so that can be used to access the coverage for implementing fuzz engines.
-The fuzz engine implementation is expected to hook into the clang sanitizer coverage to get this information as described in the [clang SanitizerCoverage documentation](https://clang.llvm.org/docs/SanitizerCoverage.html).
+Fuzz targets receive a time hint through the `ZX_FUZZ_TIME` environment variable, in seconds. The fuzz engine is expected
+to stop near that time so a `test` run takes roughly the configured duration, but `zxbs` does not enforce or check the limit.
 
-The fuzz tests also have access to `ZX_FUZZ_PATH` environment variable which will point to a folder that is unique for that test file (`.cc`) and is persisted across runs. So
-this folder can be used for saving crashing inputs or a fuzz corpus to be used on later runs.
+Fuzz targets also have access to the `ZX_FUZZ_PATH` environment variable which points to a folder that is unique for that fuzz target
+and is persisted across runs. This folder can be used for saving crashing inputs or a fuzz corpus to be used on later runs.
+
+Fuzz binaries run with the `ZX_PARENT_PID` environment variable set to the process ID of the `zxbs` process.
 
 *Warning:* `clean` subcommand deletes the fuzz folders.
 
-*Warning:* Successful fuzz test runs are cached like regular tests. This can be a bit weird if the fuzz test runtime is limited by wall-time.
-Then a normally failing and deterministic fuzz test might succeed if it can't reach the failure point before the time runs out. This is a tradeoff
-made so we have a convenient way of running all fuzz tests at once and still have caching for them.
+Fuzz target runs are never cached. Every `test` invocation with the `--fuzz` flag runs every fuzz target again.
 
 ## Binaries
 
@@ -246,14 +255,14 @@ a `memmove` implementation.
 ## Assembly Sources
 
 An entry may have an `asm` folder containing `.s` files. Each file is compiled with the configured `--cxx` driver using assembly-specific flags and
-the resulting object file is archived into the entry's static library. The build system definitions (`ZX_DEV`, `ZX_DEBUG_INFO`, `ZX_FUZZ` and
-`ZX_FUZZ_UNLIMITED`) are passed to assembly compilation too.
+the resulting object file is archived into the entry's static library. The build system definitions (`ZX_DEV`, `ZX_DEBUG_INFO` and
+`ZX_FUZZ`) are passed to assembly compilation too.
 
 ## Assembly Output
 
 The `--emit-asm` flag can be used to generate annotated assembly output (`.s`) files in the build directory next to `.o` files.
 
-This flag makes the build system generate an `.s` file for each binary target, test target and library implementation (`.cc`) file.
+This flag makes the build system generate an `.s` file for each binary target, test, fuzz target and library implementation (`.cc`) file.
 
 These files are intended to be helpful in debugging performance or code size issues or other issues that require assembly output inspection.
 
@@ -278,8 +287,8 @@ This profiling is essential for keeping the build times of the C++ project low. 
 
 ## Caching
 
-All build artifacts and successful test results are cached. The caching system is purely content-hash based so changing a file back to an old state won't cause recompilations if that file
-was already compiled in that state before.
+All build artifacts and successful test results are cached. Fuzz target runs are not cached. The caching system is purely content-hash based so changing a file back to an old state
+won't cause recompilations if that file was already compiled in that state before.
 
 Cache is stored in the build directory and is cleaned when `zxbs clean` command is run. It has a size limit so unused files will be removed over time.
 
@@ -327,7 +336,7 @@ cargo test --all-targets --all-features --release
 
 The test suites are built with `panic = "abort"`, exactly like release builds: `.cargo/config.toml` enables nightly's `-Z panic-abort-tests` and `rust-toolchain.toml` pins nightly. `tests/panic_abort.rs` fails if the suite is built without it.
 
-`./develop.sh` runs all of the above plus the nightly fuzz-folder steps and fuzz tests. The fuzz targets run in parallel, each with a single honggfuzz worker thread, for `FUZZ_TIME` seconds (2 by default). Set `FUZZ_TIME` to change the runtime:
+`./develop.sh` runs all of the above plus the fuzz crate's update, format, and lint steps and the repository's Rust fuzz targets. The fuzz targets run in parallel, each with a single honggfuzz worker thread, for `FUZZ_TIME` seconds (2 by default). Set `FUZZ_TIME` to change the runtime:
 
 ```bash
 FUZZ_TIME=60 ./develop.sh
@@ -349,22 +358,22 @@ created files, so running the tests don't bloat the filesystem on the host compu
 Most functions in the codebase are panicking and don't return a `Result`. If a function is sufficiently complex, it should be refactored to have an
 implementation part that does return a Result and a panicking wrapper that is used elsewhere in the project. The `Result`-returning part can be tested nicely.
 
-### Fuzz Tests
+### Fuzz Targets
 
-Fuzz tests are located in the `fuzz` folder and use the `honggfuzz` crate. Run them from the `fuzz` directory with `cargo +nightly hfuzz`, for example `cargo +nightly hfuzz run fuzz_parsers`. The fuzz targets are built with `panic = "abort"` (see `fuzz/Cargo.toml`) so fuzzing sees the same aborting behavior as release builds.
+The repository's Rust fuzz targets are located in the top-level `fuzz` folder and use the `honggfuzz` crate. Run them from the `fuzz` directory with `cargo hfuzz`, for example `cargo hfuzz run fuzz_parsers`. The pinned toolchain from `rust-toolchain.toml` is used automatically. The fuzz targets are built with `panic = "abort"` (see `fuzz/Cargo.toml`) so fuzzing sees the same aborting behavior as release builds.
 
 `./develop.sh` runs all fuzz targets in parallel, each with one honggfuzz worker thread (`HFUZZ_RUN_ARGS="-n 1 ..."`), for `FUZZ_TIME` seconds (2 by default; override with `FUZZ_TIME=60 ./develop.sh`). The script fails if a target crashes. Running them requires `cargo-hfuzz` (`cargo install honggfuzz`) and honggfuzz's build dependencies.
 
-The `fuzz` folder needs to be separately linted and formatted.
+The top-level `fuzz` folder needs to be separately linted and formatted.
 
 ```bash
-cargo +nightly fmt --manifest-path=./fuzz/Cargo.toml
-cargo +nightly clippy --all-targets --all-features --manifest-path=./fuzz/Cargo.toml
+cargo fmt --manifest-path=./fuzz/Cargo.toml
+cargo clippy --all-targets --all-features --manifest-path=./fuzz/Cargo.toml
 ```
 
 ### Updating Lock Files
 
 Just run `cargo update`.
 
-Go to fuzz folder and `cargo +nightly update`.
+Go to fuzz folder and `cargo update`.
 

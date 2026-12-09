@@ -36,6 +36,7 @@ pub struct BuildInfo {
     pub asm: Vec<Vec<Str>>,
     pub bin: Vec<Vec<Str>>,
     pub test: Vec<Vec<Str>>,
+    pub fuzz: Vec<Vec<Str>>,
     pub deps: Vec<Vec<Str>>,
     // Maps source file path -> basic hash of the file at that path.
     // Basic hash as opposed to the "deep" hash.
@@ -59,18 +60,13 @@ impl BuildInfo {
         interner: &mut Interner,
         subcommand: &Subcommand,
     ) -> Result<(), String> {
-        let (entry_name, part_name, is_test) = match subcommand {
+        let (entry_name, part_name) = match subcommand {
             Subcommand::RunBinary {
                 entry_name,
                 bin_name,
                 ..
-            } => (entry_name, bin_name, false),
-            Subcommand::TestAll => return Ok(()),
-            Subcommand::Test {
-                entry_name,
-                test_name,
-            } => (entry_name, test_name, true),
-            Subcommand::Build => return Ok(()),
+            } => (entry_name, bin_name),
+            Subcommand::Test | Subcommand::Build => return Ok(()),
             Subcommand::Clean | Subcommand::Fmt => {
                 // these subcommands should be handled in main.rs so should never come here.
                 return Err("`clean` or `fmt` subcommand reached build info check. This should never happen.".to_owned());
@@ -90,28 +86,18 @@ impl BuildInfo {
             }
         };
 
-        let kind_name = if is_test { "test" } else { "binary" };
-
-        let list = if is_test {
-            &self.test[eidx]
-        } else {
-            &self.bin[eidx]
-        };
-
-        for p in list.iter() {
-            if *p == part {
-                return Ok(());
-            }
+        if self.bin[eidx].contains(&part) {
+            return Ok(());
         }
 
         Err(format!(
-            "Subcommand argument has entry `{}:{}`. But the entry `{}` doesn't have a {} named `{}`",
-            entry_name, part_name, entry_name, kind_name, part_name
+            "Subcommand argument has entry `{}:{}`. But the entry `{}` doesn't have a binary named `{}`",
+            entry_name, part_name, entry_name, part_name
         ))
     }
 
     // Check if this subcommand is valid to run on this project.
-    // For example doing `test my_entry:my_test` isn't valid if the project doesn't contain that entry or test.
+    // For example doing `run my_entry:my_bin` isn't valid if the project doesn't contain that entry or binary.
     pub fn check_subcommand(&self, interner: &mut Interner, subcommand: &Subcommand) {
         if let Err(msg) = self.try_check_subcommand(interner, subcommand) {
             panic!("{}", msg);
@@ -356,6 +342,7 @@ enum ListingResultKind {
     Lib,
     Asm,
     Test,
+    Fuzz,
     Bin,
 }
 
@@ -371,6 +358,7 @@ enum ScanTargetKind {
     Lib,
     Asm,
     Test,
+    Fuzz,
     Bin,
 }
 
@@ -758,6 +746,7 @@ pub fn check_cyclic_dependencies_between_module_parts(
 // - asm folder
 // - bin folder
 // - test folder
+// - fuzz folder
 // - deps file
 //
 // All of them are optional. The root module inside the mod folder is still
@@ -782,6 +771,7 @@ fn check_entry_folder_content(path: &Path) {
                 && file_name != "asm"
                 && file_name != "bin"
                 && file_name != "test"
+                && file_name != "fuzz"
             {
                 panic!(
                     "Found unexpected directory `{}` in entry directory at: `{}`",
@@ -845,7 +835,7 @@ pub fn scan(
     let entry_names = entry_names;
     let entry_name_map = entry_name_map;
 
-    // List each entry's mod/lib/asm/test/bin folders and read its deps
+    // List each entry's mod/lib/asm/test/fuzz/bin folders and read its deps
     // file.
     let mut listing_join_set: JoinSet<ListingResult> = JoinSet::new();
 
@@ -890,6 +880,13 @@ pub fn scan(
             parts: scan_subfolder("cc", &p),
         });
 
+        let p = entry_path.join("fuzz");
+        listing_join_set.spawn(thread_pool, move || ListingResult {
+            kind: ListingResultKind::Fuzz,
+            entry_index,
+            parts: scan_subfolder("cc", &p),
+        });
+
         let p = entry_path.join("bin");
         listing_join_set.spawn(thread_pool, move || ListingResult {
             kind: ListingResultKind::Bin,
@@ -907,6 +904,7 @@ pub fn scan(
     let mut lib_list: Vec<Vec<Str>> = vec![Vec::new(); entry_names.len()];
     let mut asm_list: Vec<Vec<Str>> = vec![Vec::new(); entry_names.len()];
     let mut test_list: Vec<Vec<Str>> = vec![Vec::new(); entry_names.len()];
+    let mut fuzz_list: Vec<Vec<Str>> = vec![Vec::new(); entry_names.len()];
     let mut bin_list: Vec<Vec<Str>> = vec![Vec::new(); entry_names.len()];
 
     // We will populate targets and start jobs on the hashes_join_set as the results
@@ -998,6 +996,25 @@ pub fn scan(
                     .map(|name| interner.insert(name.as_str()))
                     .collect::<Vec<Str>>();
             }
+            ListingResultKind::Fuzz => {
+                spawn_hash_scan_targets(
+                    result.entry_index,
+                    &entry_path,
+                    &result.parts,
+                    interner,
+                    thread_pool,
+                    &mut hashes_join_set,
+                    "fuzz",
+                    "cc",
+                    ScanTargetKind::Fuzz,
+                );
+
+                fuzz_list[result.entry_index] = result
+                    .parts
+                    .iter()
+                    .map(|name| interner.insert(name.as_str()))
+                    .collect::<Vec<Str>>();
+            }
             ListingResultKind::Bin => {
                 spawn_hash_scan_targets(
                     result.entry_index,
@@ -1059,6 +1076,7 @@ pub fn scan(
     let lib_list = lib_list;
     let asm_list = asm_list;
     let test_list = test_list;
+    let fuzz_list = fuzz_list;
     let bin_list = bin_list;
 
     // Pipeline finished hashing tasks into the clang_scan_deps tasks.
@@ -1295,6 +1313,7 @@ pub fn scan(
         asm: asm_list,
         bin: bin_list,
         test: test_list,
+        fuzz: fuzz_list,
         deps: deps_list,
         basic_hash: basic_hashes,
     }

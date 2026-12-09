@@ -8,7 +8,7 @@ use crate::build::Task;
 use crate::cache::CacheState;
 use crate::command::{
     ArchiveLib, CacheLoad, CacheStore, Command, CompileAsmToObject, CompileModule,
-    CompileToAssembly, CompileToObject, LinkBinary, RunBinary, RunTest,
+    CompileToAssembly, CompileToObject, LinkBinary, RunBinary, RunFuzz, RunTest,
 };
 use crate::config::{Config, Subcommand};
 use crate::copy_pool::CopyPool;
@@ -22,18 +22,6 @@ pub fn make_module_artifact_name(root_name: &str, part_name: &str, extension: &s
         format!("{}.{}", root_name, extension)
     } else {
         format!("{}-{}.{}", root_name, part_name, extension)
-    }
-}
-
-// checks if given test should run according to the subcommand.
-pub fn should_run_test(subcommand: &Subcommand, entry: &str, part: &str) -> bool {
-    match subcommand {
-        Subcommand::TestAll => true,
-        Subcommand::Test {
-            entry_name,
-            test_name,
-        } => entry == entry_name && part == test_name,
-        _ => false,
     }
 }
 
@@ -62,8 +50,8 @@ pub fn should_run_binary(
 }
 
 // Plan the tasks that produce the annotated assembly (`.s`) for a library,
-// binary or test object file. The assembly file goes next to the object file
-// and is cached like any other artifact.
+// binary, test or fuzz object file. The assembly file goes next to the object
+// file and is cached like any other artifact.
 fn plan_asm_build(
     config: &Config,
     copy_pool: &'static CopyPool,
@@ -815,8 +803,6 @@ fn plan_test_build(
         .join("test");
     let src_path = config.src_path.join(entry_name).join("test");
 
-    let fuzz_base_path = config.fuzz_path.join(entry_name);
-
     let obj_hashes = &deep_hashes.test_object[entry_index];
     let exe_hashes = &deep_hashes.test_exe[entry_index];
     let stamp_hashes = &deep_hashes.test_stamp[entry_index];
@@ -845,10 +831,6 @@ fn plan_test_build(
         let stamp_path = build_path.join("@stamp@").join(test_name);
         let stamp_path_index = interner.insert(stamp_path.to_str().unwrap());
         let stamp_path = interner.get(stamp_path_index);
-
-        let fuzz_path = fuzz_base_path.join(test_name);
-        let fuzz_path_index = interner.insert(fuzz_path.to_str().unwrap());
-        let fuzz_path = interner.get(fuzz_path_index);
 
         let obj_hash = obj_hashes[test_idx];
         let exe_hash = exe_hashes[test_idx];
@@ -968,7 +950,7 @@ fn plan_test_build(
 
         let input_indices = vec![exe_path_index];
         let output_indices = vec![stamp_path_index];
-        if should_run_test(subcommand, entry_name, test_name) {
+        if *subcommand == Subcommand::Test {
             if let Some(stamp_output_hash) = cache_state.item(stamp_hash, timestamp) {
                 tasks.push(Task {
                     entry_name: entry_name_idx,
@@ -995,7 +977,6 @@ fn plan_test_build(
                         parent_pid,
                         stamp_hash,
                         stamp_path,
-                        fuzz_path,
                     })),
                     entry_index,
                 });
@@ -1014,6 +995,204 @@ fn plan_test_build(
                     entry_index,
                 });
             }
+        }
+    }
+}
+
+fn plan_fuzz_build(
+    Params {
+        config,
+        copy_pool,
+        subcommand,
+        interner,
+        info,
+        cache_state,
+        entry_index,
+        deep_hashes,
+        tasks,
+        timestamp,
+    }: Params,
+    lib_paths: &'static [&'static str],
+    lib_path_indices: &[Str],
+    parent_pid: u32,
+) {
+    let entry_name_idx = info.name[entry_index];
+    let entry_name = interner.get(entry_name_idx);
+
+    let self_pcm_path = config
+        .build_path
+        .join("mod")
+        .join(format!("{}.pcm", entry_name));
+    let self_pcm_path_idx = interner.insert(self_pcm_path.to_str().unwrap());
+
+    let fuzz_targets = &info.fuzz[entry_index];
+
+    let build_path = config
+        .build_path
+        .join("entry")
+        .join(entry_name)
+        .join("fuzz");
+    let src_path = config.src_path.join(entry_name).join("fuzz");
+
+    let fuzz_base_path = config.fuzz_path.join(entry_name);
+
+    let obj_hashes = &deep_hashes.fuzz_object[entry_index];
+    let exe_hashes = &deep_hashes.fuzz_exe[entry_index];
+    let asm_hashes = &deep_hashes.fuzz_asm[entry_index];
+
+    let cache_files_path = config.cache_path.to_str().unwrap();
+
+    for (fuzz_idx, &fuzz_name_idx) in fuzz_targets.iter().enumerate() {
+        let fuzz_name = interner.get(fuzz_name_idx);
+
+        let cc_path = src_path.join(format!("{}.cc", fuzz_name));
+        let cc_path_index = interner.insert(cc_path.to_str().unwrap());
+        let cc_path = interner.get(cc_path_index);
+
+        let obj_path = build_path.join(format!("{}.o", fuzz_name));
+        let obj_path_index = interner.insert(obj_path.to_str().unwrap());
+        let obj_path = interner.get(obj_path_index);
+
+        let exe_path = build_path.join(fuzz_name);
+        let exe_path_index = interner.insert(exe_path.to_str().unwrap());
+        let exe_path = interner.get(exe_path_index);
+
+        let fuzz_path = fuzz_base_path.join(fuzz_name);
+        let fuzz_path_index = interner.insert(fuzz_path.to_str().unwrap());
+        let fuzz_path = interner.get(fuzz_path_index);
+
+        let obj_hash = obj_hashes[fuzz_idx];
+        let exe_hash = exe_hashes[fuzz_idx];
+
+        let input_indices = vec![self_pcm_path_idx];
+        let output_indices = vec![obj_path_index];
+        if let Some(obj_output_hash) = cache_state.item(obj_hash, timestamp) {
+            tasks.push(Task {
+                entry_name: entry_name_idx,
+                part_name: fuzz_name_idx,
+                inputs: input_indices.clone(),
+                outputs: output_indices,
+                command: Some(Command::CacheLoad(CacheLoad {
+                    cache_files_path,
+                    output_path: obj_path,
+                    deep_hash: obj_hash,
+                    expected_hash: obj_output_hash,
+                    copy_pool,
+                })),
+                entry_index,
+            });
+        } else {
+            tasks.push(Task {
+                entry_name: entry_name_idx,
+                part_name: fuzz_name_idx,
+                inputs: input_indices.clone(),
+                outputs: output_indices,
+                command: Some(Command::CompileToObject(CompileToObject {
+                    cxx: config.cxx,
+                    cxxflags: config.cxxflags,
+                    input: cc_path,
+                    output: obj_path,
+                })),
+                entry_index,
+            });
+
+            tasks.push(Task {
+                entry_name: entry_name_idx,
+                part_name: fuzz_name_idx,
+                inputs: vec![obj_path_index],
+                outputs: Vec::new(),
+                command: Some(Command::CacheStore(CacheStore {
+                    cache_files_path,
+                    file_path: obj_path,
+                    deep_hash: obj_hash,
+                    copy_pool,
+                })),
+                entry_index,
+            });
+        }
+
+        plan_asm_build(
+            config,
+            copy_pool,
+            interner,
+            cache_state,
+            tasks,
+            entry_name_idx,
+            fuzz_name_idx,
+            entry_index,
+            &input_indices,
+            cc_path,
+            obj_path,
+            asm_hashes[fuzz_idx],
+            timestamp,
+        );
+
+        let mut input_indices = lib_path_indices.to_vec();
+        input_indices.push(obj_path_index);
+        let output_indices = vec![exe_path_index];
+        if let Some(exe_output_hash) = cache_state.item(exe_hash, timestamp) {
+            tasks.push(Task {
+                entry_name: entry_name_idx,
+                part_name: fuzz_name_idx,
+                inputs: input_indices,
+                outputs: output_indices,
+                command: Some(Command::CacheLoad(CacheLoad {
+                    cache_files_path,
+                    output_path: exe_path,
+                    deep_hash: exe_hash,
+                    expected_hash: exe_output_hash,
+                    copy_pool,
+                })),
+                entry_index,
+            });
+        } else {
+            tasks.push(Task {
+                entry_name: entry_name_idx,
+                part_name: fuzz_name_idx,
+                inputs: input_indices,
+                outputs: output_indices,
+                command: Some(Command::LinkBinary(LinkBinary {
+                    linker: config.linker,
+                    ldflags: config.ldflags,
+                    output: exe_path,
+                    object: obj_path,
+                    deps: lib_paths,
+                })),
+                entry_index,
+            });
+
+            tasks.push(Task {
+                entry_name: entry_name_idx,
+                part_name: fuzz_name_idx,
+                inputs: vec![exe_path_index],
+                outputs: Vec::new(),
+                command: Some(Command::CacheStore(CacheStore {
+                    cache_files_path,
+                    file_path: exe_path,
+                    deep_hash: exe_hash,
+                    copy_pool,
+                })),
+                entry_index,
+            });
+        }
+
+        // Fuzz runs are deliberately not cached. There is no stamp task and no
+        // cache store for the run result, so the target runs every time the
+        // `test` command with the `--fuzz` flag is used.
+        if config.fuzz && *subcommand == Subcommand::Test {
+            tasks.push(Task {
+                entry_name: entry_name_idx,
+                part_name: fuzz_name_idx,
+                inputs: vec![exe_path_index],
+                outputs: Vec::new(),
+                command: Some(Command::RunFuzz(RunFuzz {
+                    path: exe_path,
+                    parent_pid,
+                    fuzz_path,
+                    fuzz_time: config.fuzz_time,
+                })),
+                entry_index,
+            });
         }
     }
 }
@@ -1046,6 +1225,9 @@ pub struct DeepHashes {
     pub test_asm: Vec<Vec<Hash>>,
     pub test_exe: Vec<Vec<Hash>>,
     pub test_stamp: Vec<Vec<Hash>>,
+    pub fuzz_object: Vec<Vec<Hash>>,
+    pub fuzz_asm: Vec<Vec<Hash>>,
+    pub fuzz_exe: Vec<Vec<Hash>>,
 }
 
 impl DeepHashes {
@@ -1065,6 +1247,9 @@ impl DeepHashes {
             test_asm: vec![Vec::new(); len],
             test_exe: vec![Vec::new(); len],
             test_stamp: vec![Vec::new(); len],
+            fuzz_object: vec![Vec::new(); len],
+            fuzz_asm: vec![Vec::new(); len],
+            fuzz_exe: vec![Vec::new(); len],
         }
     }
 }
@@ -1263,9 +1448,10 @@ fn construct_entry_deep_hash(
     // hash for lib output of this entry.
 
     // lib
-    let mut lib_hashes = Vec::with_capacity(info.lib[entry_idx].len());
-    let mut lib_asm_hashes = Vec::with_capacity(info.lib[entry_idx].len());
-    for &lib_part_name in info.lib[entry_idx].iter() {
+    let lib_info = &info.lib[entry_idx];
+    let mut lib_hashes = Vec::with_capacity(lib_info.len());
+    let mut lib_asm_hashes = Vec::with_capacity(lib_info.len());
+    for &lib_part_name in lib_info.iter() {
         let path = config
             .src_path
             .join(entry_name)
@@ -1286,8 +1472,9 @@ fn construct_entry_deep_hash(
     // Assembler sources are part of the entry's static library like the lib
     // objects. Their objects depend only on the source file and the build
     // configuration, not on the module interfaces.
-    let mut asm_hashes = Vec::with_capacity(info.asm[entry_idx].len());
-    for &asm_part_name in info.asm[entry_idx].iter() {
+    let asm_info = &info.asm[entry_idx];
+    let mut asm_hashes = Vec::with_capacity(asm_info.len());
+    for &asm_part_name in asm_info.iter() {
         let path = config
             .src_path
             .join(entry_name)
@@ -1347,7 +1534,7 @@ fn construct_entry_deep_hash(
     let mut test_exe_hashes = Vec::with_capacity(test_info.len());
     let mut test_stamp_hashes = Vec::with_capacity(test_info.len());
 
-    for &test_name in info.test[entry_idx].iter() {
+    for &test_name in test_info.iter() {
         let path = config
             .src_path
             .join(entry_name)
@@ -1375,6 +1562,38 @@ fn construct_entry_deep_hash(
     out.test_exe[entry_idx] = test_exe_hashes;
     out.test_stamp[entry_idx] = test_stamp_hashes;
 
+    // fuzz
+    //
+    // Fuzz targets are linked like test binaries but have no stamp hash: their
+    // run result is never cached.
+    let fuzz_info = &info.fuzz[entry_idx];
+    let mut fuzz_object_hashes = Vec::with_capacity(fuzz_info.len());
+    let mut fuzz_asm_hashes = Vec::with_capacity(fuzz_info.len());
+    let mut fuzz_exe_hashes = Vec::with_capacity(fuzz_info.len());
+
+    for &fuzz_name in fuzz_info.iter() {
+        let path = config
+            .src_path
+            .join(entry_name)
+            .join("fuzz")
+            .join(format!("{}.cc", interner.get(fuzz_name)));
+        let path = interner.insert(path.to_str().unwrap());
+        let basic_hash = *info.basic_hash.get(&path).unwrap();
+
+        let obj_hash = mix_hashes(basic_hash, entry_pcm_hash);
+
+        fuzz_object_hashes.push(obj_hash);
+        fuzz_asm_hashes.push(mix_hashes(obj_hash, hash_bytes(b"assembly")));
+
+        let exe_hash = mix_hashes(obj_hash, link_base_hash);
+
+        fuzz_exe_hashes.push(exe_hash);
+    }
+
+    out.fuzz_object[entry_idx] = fuzz_object_hashes;
+    out.fuzz_asm[entry_idx] = fuzz_asm_hashes;
+    out.fuzz_exe[entry_idx] = fuzz_exe_hashes;
+
     // bin
 
     let bin_info = &info.bin[entry_idx];
@@ -1382,7 +1601,7 @@ fn construct_entry_deep_hash(
     let mut bin_asm_hashes = Vec::with_capacity(bin_info.len());
     let mut bin_exe_hashes = Vec::with_capacity(bin_info.len());
 
-    for &bin_name in info.bin[entry_idx].iter() {
+    for &bin_name in bin_info.iter() {
         let path = config
             .src_path
             .join(entry_name)
@@ -1564,6 +1783,7 @@ pub fn plan(
     assert_eq!(info.name.len(), info.lib.len());
     assert_eq!(info.name.len(), info.bin.len());
     assert_eq!(info.name.len(), info.test.len());
+    assert_eq!(info.name.len(), info.fuzz.len());
     assert_eq!(info.name.len(), info.deps.len());
 
     match subcommand {
@@ -1601,6 +1821,12 @@ pub fn plan(
         plan_lib_build(params.reborrow());
 
         plan_test_build(
+            params.reborrow(),
+            lib_path_list,
+            &lib_path_indices,
+            parent_pid,
+        );
+        plan_fuzz_build(
             params.reborrow(),
             lib_path_list,
             &lib_path_indices,

@@ -68,6 +68,52 @@ pub fn make_baselib(src_path: &Path) {
         r#"
             import base;
 
+            // `--fuzz` instruments every C++ file with sanitizer coverage, so
+            // every executable needs the callbacks. The project is linked
+            // without libc or a compiler runtime, so they live in a library
+            // that both test and fuzz executables link.
+            extern "C" void __sanitizer_cov_trace_pc_guard(unsigned int *) {}
+            extern "C" void __sanitizer_cov_trace_pc_guard_init(
+                unsigned int *start,
+                unsigned int *stop
+            ) {
+                static unsigned int next;
+                for (unsigned int *guard = start; guard != stop; ++guard) {
+                    *guard = ++next;
+                }
+            }
+            extern "C" void __sanitizer_cov_trace_cmp1(unsigned char, unsigned char) {}
+            extern "C" void __sanitizer_cov_trace_cmp2(unsigned short, unsigned short) {}
+            extern "C" void __sanitizer_cov_trace_cmp4(unsigned int, unsigned int) {}
+            extern "C" void __sanitizer_cov_trace_cmp8(
+                unsigned long long,
+                unsigned long long
+            ) {}
+            extern "C" void __sanitizer_cov_trace_const_cmp1(
+                unsigned char,
+                unsigned char
+            ) {}
+            extern "C" void __sanitizer_cov_trace_const_cmp2(
+                unsigned short,
+                unsigned short
+            ) {}
+            extern "C" void __sanitizer_cov_trace_const_cmp4(
+                unsigned int,
+                unsigned int
+            ) {}
+            extern "C" void __sanitizer_cov_trace_const_cmp8(
+                unsigned long long,
+                unsigned long long
+            ) {}
+            extern "C" void __sanitizer_cov_trace_switch(
+                unsigned long long,
+                unsigned long long *
+            ) {}
+            extern "C" void __sanitizer_cov_trace_div4(unsigned int) {}
+            extern "C" void __sanitizer_cov_trace_div8(unsigned long long) {}
+            extern "C" void __sanitizer_cov_trace_pc_indir(unsigned long long) {}
+            extern "C" void __sanitizer_cov_stack_depth(void) {}
+
             namespace base {
                 int memcmp_fixture_anchor(int value) {
                     return value + 1;
@@ -155,6 +201,77 @@ pub fn make_baselib(src_path: &Path) {
         )
         .unwrap();
     }
+
+    let fuzz_path = path.join("fuzz");
+    std::fs::create_dir(&fuzz_path).unwrap();
+
+    std::fs::write(
+        fuzz_path.join("fuzz_target.cc"),
+        r#"
+            import base;
+
+            // Exercise every enabled instrumentation kind so a missing
+            // coverage callback breaks the fuzz link instead of going
+            // unnoticed.
+            static int compare(int a, int b) {
+                return a == b;
+            }
+
+            static int divide(int value) {
+                if (value == 0) {
+                    return 0;
+                }
+                return 100 / value;
+            }
+
+            static int increment(int value) {
+                return value + 1;
+            }
+
+            static int call_indirect(int (*function)(int), int value) {
+                return function(value);
+            }
+
+            static int choose(int value) {
+                switch (value) {
+                case 1:
+                    return 1;
+                case 2:
+                    return 2;
+                case 100:
+                    return 3;
+                default:
+                    return 0;
+                }
+            }
+
+            static int deep(int depth) {
+                volatile char buffer[256];
+                buffer[0] = (char)depth;
+                if (depth == 0) {
+                    return buffer[0];
+                }
+                return deep(depth - 1) + buffer[0];
+            }
+
+            int main(void) {
+                int res = base::add(1, 2);
+                if (res != 3) {
+                    __builtin_trap();
+                }
+                int probe = compare(res, 3)
+                    + divide(res)
+                    + call_indirect(increment, res)
+                    + choose(res)
+                    + deep(4);
+                if (probe == 0) {
+                    __builtin_trap();
+                }
+                return 0;
+            }
+        "#,
+    )
+    .unwrap();
 
     std::fs::write(path.join("deps"), "").unwrap();
 }

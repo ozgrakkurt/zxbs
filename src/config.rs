@@ -16,11 +16,7 @@ pub enum Subcommand {
         bin_name: String,
         args: &'static [&'static str],
     },
-    TestAll,
-    Test {
-        entry_name: String,
-        test_name: String,
-    },
+    Test,
     Build,
     Fmt,
     Clean,
@@ -42,9 +38,14 @@ pub struct Config {
     pub src_path: &'static Path,
     pub cache_path: &'static Path,
     pub time_trace: bool,
-    pub fuzz_unlimited: bool,
-    /// Emit annotated assembly (`.s`) next to library, binary and test object
-    /// files. Module object files are not included.
+    /// Whether compiler fuzz instrumentation and `-DZX_FUZZ` are enabled, and
+    /// whether fuzz targets are run by the `test` subcommand.
+    pub fuzz: bool,
+    /// Time hint in seconds passed to fuzz targets as `ZX_FUZZ_TIME`. `zxbs`
+    /// does not enforce it.
+    pub fuzz_time: u64,
+    /// Emit annotated assembly (`.s`) next to library, binary, test and fuzz
+    /// object files. Module object files are not included.
     pub emit_asm: bool,
 }
 
@@ -98,6 +99,21 @@ fn parse_str_arg(
     }
 }
 
+fn parse_u64_arg(args: &mut HashMap<String, Option<String>>, name: &str, default: u64) -> u64 {
+    match args.remove(name) {
+        Some(v) => match v {
+            None => panic!("Expected a value for flag `{}`", name),
+            Some(v) => v.parse::<u64>().unwrap_or_else(|_| {
+                panic!(
+                    "Expected a non-negative integer for flag `{}`, got `{}`",
+                    name, v
+                )
+            }),
+        },
+        None => default,
+    }
+}
+
 fn make_path_absolute(cwd: &Path, path: &Path) -> PathBuf {
     if !path.is_absolute() {
         cwd.join(path)
@@ -111,7 +127,6 @@ struct FlagCfg {
     dev_mode: bool,
     debug_info: bool,
     fuzz: bool,
-    fuzz_unlimited: bool,
     build_path: &'static Path,
 }
 
@@ -213,14 +228,10 @@ fn make_cxxflags(cfg: &FlagCfg) -> Vec<&'static str> {
 
     if cfg.fuzz {
         cxxflags.push("-DZX_FUZZ");
-        cxxflags.push("-fsanitize-coverage=trace-pc-guard");
-    }
-
-    if cfg.fuzz_unlimited {
-        if !cfg.fuzz {
-            panic!("Using --fuzz-unlimited without --fuzz doesn't make sense.");
-        }
-        cxxflags.push("-DZX_FUZZ_UNLIMITED");
+        cxxflags.push(
+            "-fsanitize-coverage=trace-pc-guard,trace-cmp,trace-div,indirect-calls,stack-depth",
+        );
+        cxxflags.push("-fsanitize-coverage-stack-depth-callback-min=16");
     }
 
     cxxflags
@@ -253,10 +264,6 @@ fn make_asmflags(cfg: &FlagCfg) -> Vec<&'static str> {
 
     if cfg.fuzz {
         asmflags.push("-DZX_FUZZ");
-    }
-
-    if cfg.fuzz_unlimited {
-        asmflags.push("-DZX_FUZZ_UNLIMITED");
     }
 
     asmflags
@@ -326,19 +333,11 @@ impl Config {
                 }
             }
             "test" => {
-                if let Some(arg) = args.next() {
-                    let (entry_name, test_name) = parse_subcommand_arg(&arg);
-                    assert!(
-                        args.next().is_none(),
-                        "Didn't expect arguments after the test name in `test` subcommand"
-                    );
-                    Subcommand::Test {
-                        entry_name,
-                        test_name,
-                    }
-                } else {
-                    Subcommand::TestAll
-                }
+                assert!(
+                    args.next().is_none(),
+                    "Didn't expect arguments for `test` subcommand"
+                );
+                Subcommand::Test
             }
             "build" => {
                 assert!(
@@ -411,7 +410,11 @@ impl Config {
         let dev_mode = parse_bool_arg(&mut flags, "dev-mode", true);
         let debug_info = parse_bool_arg(&mut flags, "debug-info", true);
         let fuzz = parse_bool_arg(&mut flags, "fuzz", false);
-        let fuzz_unlimited = parse_bool_arg(&mut flags, "fuzz-unlimited", false);
+        let fuzz_time_set = flags.contains_key("--fuzz-time");
+        let fuzz_time = parse_u64_arg(&mut flags, "--fuzz-time", 2);
+        if fuzz_time_set && !fuzz {
+            panic!("Using --fuzz-time without --fuzz doesn't make sense.");
+        }
         let src_dir = parse_str_arg(&mut flags, "--src-dir", "src");
         let build_dir = parse_str_arg(&mut flags, "--build-dir", "build");
         let time_trace = parse_bool_arg(&mut flags, "time-trace", false);
@@ -440,7 +443,6 @@ impl Config {
             debug_info,
             fuzz,
             build_path,
-            fuzz_unlimited,
         };
         let cxxflags = make_cxxflags(&flag_cfg).leak();
         let asmflags = make_asmflags(&flag_cfg).leak();
@@ -461,7 +463,8 @@ impl Config {
             asmflags,
             ldflags,
             time_trace,
-            fuzz_unlimited,
+            fuzz,
+            fuzz_time,
             emit_asm,
         }
     }
@@ -482,12 +485,6 @@ impl Config {
         let subcommand = Self::parse_subcommand(&subcommand_name, args);
 
         let config = Self::parse_config(flags);
-
-        if subcommand == Subcommand::TestAll && config.fuzz_unlimited {
-            panic!(
-                "Using `test` command without a specific target while --fuzz-unlimited is not allowed. Doing this would mean some fuzz tests will run forever and some will never run since we have limited concurrency while running tests."
-            );
-        }
 
         (config, subcommand)
     }

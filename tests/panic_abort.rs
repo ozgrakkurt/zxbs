@@ -1,4 +1,4 @@
-// Regular tests must be compiled with panic=abort, like release builds, so a
+// Tests must be compiled with panic=abort, like release builds, so a
 // failing assertion aborts instead of unwinding. libtest only supports that on
 // nightly via `-Z panic-abort-tests` (enabled in .cargo/config.toml); stable
 // Cargo silently ignores the test profile's `panic` setting. The nightly

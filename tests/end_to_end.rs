@@ -25,10 +25,10 @@ fn copy_pool() -> &'static CopyPool {
     POOL.get_or_init(|| CopyPool::new(4))
 }
 
-// The source tree contains 3 entries with a total of 52 build artifacts that
+// The source tree contains 3 entries with a total of 54 build artifacts that
 // get stored to the cache. A fully cached rebuild produces one cache load
 // task per artifact.
-const NUM_ARTIFACTS: usize = 52;
+const NUM_ARTIFACTS: usize = 54;
 
 #[test]
 fn test_smoke() {
@@ -70,13 +70,13 @@ fn test_smoke() {
             &mut cache_state,
             ts,
         );
-        info.check_subcommand(&mut interner, &Subcommand::TestAll);
+        info.check_subcommand(&mut interner, &Subcommand::Test);
 
         directory::setup_build_directories(cfg, &info, &interner, &thread_pool);
 
         let tasks = plan(
             cfg,
-            &Subcommand::TestAll,
+            &Subcommand::Test,
             &mut interner,
             &info,
             &mut cache_state,
@@ -85,7 +85,7 @@ fn test_smoke() {
             std::process::id(),
             copy_pool(),
         );
-        assert_eq!(tasks.len(), 93);
+        assert_eq!(tasks.len(), 97);
 
         Build::new(None, &mut interner, tasks, Instant::now(), &thread_pool).build();
 
@@ -103,6 +103,9 @@ fn test_smoke() {
         assert!(build_path.join("entry/myapp/lib/libmyapp.a").exists());
         assert!(build_path.join("entry/myapp/bin/myapp").exists());
         assert!(build_path.join("entry/io/bin/direct_io_example").exists());
+        // Fuzz binaries are built even without `--fuzz`, they just don't run.
+        assert!(build_path.join("entry/base/fuzz/fuzz_target").exists());
+        assert!(!build_path.join("entry/base/fuzz/@stamp@").exists());
 
         for (entry_name, test_name) in [
             ("base", "memcmp"),
@@ -144,7 +147,7 @@ fn test_smoke() {
 
         let tasks = plan(
             cfg,
-            &Subcommand::TestAll,
+            &Subcommand::Test,
             &mut interner,
             &info,
             &mut cache_state,
@@ -218,9 +221,70 @@ fn test_smoke() {
     );
 }
 
-// With `--emit-asm` every library, binary and test object file gets an annotated
-// assembly file next to it. Those files are restored from the cache just like
-// the object files.
+// Fuzz executables are compiled and linked with clang's sanitizer coverage
+// instrumentation. The fixture library provides the callbacks and the fixture
+// fuzz target references every enabled instrumentation kind, so this catches
+// missing callbacks and link failures that builds without `--fuzz` cannot see.
+#[test]
+fn test_fuzz_instrumentation() {
+    let folder = TempDir::new();
+    let build_path = format!("{}/build", folder.as_str());
+    let src_path = format!("{}/src", folder.as_str());
+    std::fs::create_dir_all(&src_path).unwrap();
+
+    make_baselib(Path::new(&src_path));
+
+    let mut flags = HashMap::default();
+    flags.insert("--build-dir".to_owned(), Some(build_path.clone()));
+    flags.insert("--src-dir".to_owned(), Some(src_path.clone()));
+    flags.insert("--fuzz".to_owned(), None);
+    let cfg: &'static Config = Box::leak(Box::new(Config::parse_config(flags)));
+
+    let thread_pool = ThreadPool::new(16);
+
+    let mut interner = Interner::new();
+
+    let base_hash = calculate_base_hash(cfg, &thread_pool);
+
+    let ts = timestamp();
+    let mut cache_state = cache::load(cfg.cache_path, &thread_pool, ts);
+
+    let info = scan::scan(
+        cfg,
+        &mut interner,
+        &thread_pool,
+        copy_pool(),
+        base_hash,
+        &mut cache_state,
+        ts,
+    );
+    info.check_subcommand(&mut interner, &Subcommand::Test);
+
+    directory::setup_build_directories(cfg, &info, &interner, &thread_pool);
+
+    let tasks = plan(
+        cfg,
+        &Subcommand::Test,
+        &mut interner,
+        &info,
+        &mut cache_state,
+        base_hash,
+        ts,
+        std::process::id(),
+        copy_pool(),
+    );
+    Build::new(None, &mut interner, tasks, Instant::now(), &thread_pool).build();
+
+    cache::finish(cache_state, cfg.cache_path, &thread_pool, ts);
+
+    assert!(cfg.build_path.join("entry/base/fuzz/fuzz_target").exists());
+    // Fuzz runs are never cached, so they don't write a stamp.
+    assert!(!cfg.build_path.join("entry/base/fuzz/@stamp@").exists());
+}
+
+// With `--emit-asm` every library, binary, test and fuzz object file gets an
+// annotated assembly file next to it. Those files are restored from the cache
+// just like the object files.
 #[test]
 fn test_asm_output() {
     let folder = TempDir::new();
@@ -243,8 +307,8 @@ fn test_asm_output() {
 
     let base_hash = calculate_base_hash(cfg, &thread_pool);
 
-    // Every artifact of the base tree that is built from a library, binary or
-    // test source file.
+    // Every artifact of the base tree that is built from a library, binary,
+    // test or fuzz source file.
     let objects = [
         "entry/base/lib/memcmp",
         "entry/base/lib/memcpy",
@@ -252,6 +316,7 @@ fn test_asm_output() {
         "entry/base/test/memcmp",
         "entry/base/test/vec",
         "entry/base/test/arith",
+        "entry/base/fuzz/fuzz_target",
     ];
 
     // First run: a full build from a cold cache.
@@ -284,9 +349,9 @@ fn test_asm_output() {
             copy_pool(),
         );
 
-        // 39 normal tasks plus a compile and a store for each of the 6
+        // 43 normal tasks plus a compile and a store for each of the 7
         // emitted assembly files.
-        assert_eq!(tasks.len(), 39 + 2 * objects.len());
+        assert_eq!(tasks.len(), 43 + 2 * objects.len());
 
         Build::new(None, &mut interner, tasks, Instant::now(), &thread_pool).build();
 
@@ -344,8 +409,8 @@ fn test_asm_output() {
             copy_pool(),
         );
 
-        // 22 regular artifacts + 6 assembly files.
-        assert_eq!(tasks.len(), 22 + objects.len());
+        // 24 regular artifacts + 7 assembly files.
+        assert_eq!(tasks.len(), 24 + objects.len());
         assert!(
             tasks
                 .iter()
