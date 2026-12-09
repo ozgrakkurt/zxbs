@@ -85,7 +85,7 @@ Available flags are:
 - `--[no-]dev-mode`. Enables or disables the `-DZX_DEV` definition passed into the c++ code. Defaults to enabled. Intended to toggle extra assertions and safeguards.
 - `--[no-]debug-info`. Enables or disables debug info generation via c++ compiler flags like `-g`. Defaults to enabled. This also toggles frame pointer omittance and the `-DZX_DEBUG_INFO` macro.
 - `--[no-]fuzz`. Enables or disables compiler instrumentation for fuzzing, the `-DZX_FUZZ` define passed into the c++ code. `test` subcommand also runs the fuzz targets if this flag is enabled. Defaults to disabled.
-- `--fuzz-time=<seconds>`. Number of seconds each fuzz target is given to run. Passed to the fuzz binary as `ZX_FUZZ_TIME`. Requires `--fuzz`. Defaults to `2`.
+- `--fuzz-time=<seconds>`. Time hint in seconds passed to each fuzz target as `ZX_FUZZ_TIME`. `zxbs` does not enforce it. Requires `--fuzz`. Defaults to `2`.
 - `--src-dir=<path>`. Path to the source directory. Defaults to `src`.
 - `--build-dir=<path>`. Path to build output directory. Defaults to `build`.
 - `--[no-]time-trace`. Enables or disables the build time profiling. Disabled by default.
@@ -227,8 +227,8 @@ runtime: `__sanitizer_cov_trace_pc_guard_init`, `__sanitizer_cov_trace_pc_guard`
 actually emits are required. The fuzz engine implementation is expected to hook into the clang sanitizer coverage as
 described in the [clang SanitizerCoverage documentation](https://clang.llvm.org/docs/SanitizerCoverage.html).
 
-Fuzz targets are expected to terminate within the time granted by `--fuzz-time`. The fuzz binary receives this limit in the
-`ZX_FUZZ_TIME` environment variable, in seconds.
+Fuzz targets receive a time hint through the `ZX_FUZZ_TIME` environment variable, in seconds. The fuzz engine is expected
+to stop near that time so a `test` run takes roughly the configured duration, but `zxbs` does not enforce or check the limit.
 
 Fuzz targets also have access to the `ZX_FUZZ_PATH` environment variable which points to a folder that is unique for that fuzz target
 and is persisted across runs. This folder can be used for saving crashing inputs or a fuzz corpus to be used on later runs.

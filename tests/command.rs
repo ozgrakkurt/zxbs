@@ -215,8 +215,8 @@ fn test_run_test_sets_env() {
     );
 }
 
-// `RunFuzz` passes the per-target fuzz directory, the fuzz time and the zxbs
-// PID. It is not a test, so `ZX_TEST` stays undefined, and it writes
+// `RunFuzz` passes the per-target fuzz directory, the fuzz time hint and the
+// zxbs PID. It is not a test, so `ZX_TEST` stays undefined, and it writes
 // no stamp.
 #[test]
 fn test_run_fuzz_sets_env() {

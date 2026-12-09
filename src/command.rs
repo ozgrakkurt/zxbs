@@ -483,8 +483,9 @@ impl RunTest {
 // successful run leaves no artifact behind and the target runs again on the
 // next `test` invocation with the `--fuzz` flag.
 //
-// The binary gets the per-target fuzz directory in $ZX_FUZZ_PATH, the number
-// of seconds it may run in $ZX_FUZZ_TIME, and the zxbs PID in $ZX_PARENT_PID.
+// The binary gets the per-target fuzz directory in $ZX_FUZZ_PATH, a time hint
+// in $ZX_FUZZ_TIME that zxbs does not enforce, and the zxbs PID in
+// $ZX_PARENT_PID.
 pub struct RunFuzz {
     pub path: &'static str,
     pub parent_pid: u32,
