@@ -336,7 +336,7 @@ cargo test --all-targets --all-features --release
 
 The test suites are built with `panic = "abort"`, exactly like release builds: `.cargo/config.toml` enables nightly's `-Z panic-abort-tests` and `rust-toolchain.toml` pins nightly. `tests/panic_abort.rs` fails if the suite is built without it.
 
-`./develop.sh` runs all of the above plus the nightly fuzz-folder steps and the repository's Rust fuzz targets. The fuzz targets run in parallel, each with a single honggfuzz worker thread, for `FUZZ_TIME` seconds (2 by default). Set `FUZZ_TIME` to change the runtime:
+`./develop.sh` runs all of the above plus the fuzz crate's update, format, and lint steps and the repository's Rust fuzz targets. The fuzz targets run in parallel, each with a single honggfuzz worker thread, for `FUZZ_TIME` seconds (2 by default). Set `FUZZ_TIME` to change the runtime:
 
 ```bash
 FUZZ_TIME=60 ./develop.sh
@@ -360,20 +360,20 @@ implementation part that does return a Result and a panicking wrapper that is us
 
 ### Fuzz Targets
 
-The repository's Rust fuzz targets are located in the top-level `fuzz` folder and use the `honggfuzz` crate. Run them from the `fuzz` directory with `cargo +nightly hfuzz`, for example `cargo +nightly hfuzz run fuzz_parsers`. The fuzz targets are built with `panic = "abort"` (see `fuzz/Cargo.toml`) so fuzzing sees the same aborting behavior as release builds.
+The repository's Rust fuzz targets are located in the top-level `fuzz` folder and use the `honggfuzz` crate. Run them from the `fuzz` directory with `cargo hfuzz`, for example `cargo hfuzz run fuzz_parsers`. The pinned toolchain from `rust-toolchain.toml` is used automatically. The fuzz targets are built with `panic = "abort"` (see `fuzz/Cargo.toml`) so fuzzing sees the same aborting behavior as release builds.
 
 `./develop.sh` runs all fuzz targets in parallel, each with one honggfuzz worker thread (`HFUZZ_RUN_ARGS="-n 1 ..."`), for `FUZZ_TIME` seconds (2 by default; override with `FUZZ_TIME=60 ./develop.sh`). The script fails if a target crashes. Running them requires `cargo-hfuzz` (`cargo install honggfuzz`) and honggfuzz's build dependencies.
 
 The top-level `fuzz` folder needs to be separately linted and formatted.
 
 ```bash
-cargo +nightly fmt --manifest-path=./fuzz/Cargo.toml
-cargo +nightly clippy --all-targets --all-features --manifest-path=./fuzz/Cargo.toml
+cargo fmt --manifest-path=./fuzz/Cargo.toml
+cargo clippy --all-targets --all-features --manifest-path=./fuzz/Cargo.toml
 ```
 
 ### Updating Lock Files
 
 Just run `cargo update`.
 
-Go to fuzz folder and `cargo +nightly update`.
+Go to fuzz folder and `cargo update`.
 

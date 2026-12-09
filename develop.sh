@@ -16,9 +16,9 @@ cargo clippy --all-targets --all-features
 cargo test --all-targets --all-features
 cargo test --all-targets --all-features --release
 
-cargo +nightly update --manifest-path=./fuzz/Cargo.toml
-cargo +nightly fmt --manifest-path=./fuzz/Cargo.toml
-cargo +nightly clippy --all-targets --all-features --manifest-path=./fuzz/Cargo.toml
+cargo update --manifest-path=./fuzz/Cargo.toml
+cargo fmt --manifest-path=./fuzz/Cargo.toml
+cargo clippy --all-targets --all-features --manifest-path=./fuzz/Cargo.toml
 
 # Run every fuzz target in parallel, but keep each target single threaded: one
 # target fanning out over all cores times several targets would oversubscribe
@@ -33,5 +33,5 @@ done
 (
     cd fuzz
     export HFUZZ_RUN_ARGS="-n 1 --run_time ${FUZZ_TIME} --exit_upon_crash --exit_code_upon_crash 1"
-    printf '%s\n' "${fuzz_targets[@]}" | parallel -j0 cargo +nightly hfuzz run {}
+    printf '%s\n' "${fuzz_targets[@]}" | parallel -j0 cargo hfuzz run {}
 )
