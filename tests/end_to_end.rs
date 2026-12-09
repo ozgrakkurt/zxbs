@@ -221,6 +221,67 @@ fn test_smoke() {
     );
 }
 
+// Fuzz executables are compiled and linked with clang's sanitizer coverage
+// instrumentation. The fixture library provides the callbacks and the fixture
+// fuzz target references every enabled instrumentation kind, so this catches
+// missing callbacks and link failures that builds without `--fuzz` cannot see.
+#[test]
+fn test_fuzz_instrumentation() {
+    let folder = TempDir::new();
+    let build_path = format!("{}/build", folder.as_str());
+    let src_path = format!("{}/src", folder.as_str());
+    std::fs::create_dir_all(&src_path).unwrap();
+
+    make_baselib(Path::new(&src_path));
+
+    let mut flags = HashMap::default();
+    flags.insert("--build-dir".to_owned(), Some(build_path.clone()));
+    flags.insert("--src-dir".to_owned(), Some(src_path.clone()));
+    flags.insert("--fuzz".to_owned(), None);
+    let cfg: &'static Config = Box::leak(Box::new(Config::parse_config(flags)));
+
+    let thread_pool = ThreadPool::new(16);
+
+    let mut interner = Interner::new();
+
+    let base_hash = calculate_base_hash(cfg, &thread_pool);
+
+    let ts = timestamp();
+    let mut cache_state = cache::load(cfg.cache_path, &thread_pool, ts);
+
+    let info = scan::scan(
+        cfg,
+        &mut interner,
+        &thread_pool,
+        copy_pool(),
+        base_hash,
+        &mut cache_state,
+        ts,
+    );
+    info.check_subcommand(&mut interner, &Subcommand::Test);
+
+    directory::setup_build_directories(cfg, &info, &interner, &thread_pool);
+
+    let tasks = plan(
+        cfg,
+        &Subcommand::Test,
+        &mut interner,
+        &info,
+        &mut cache_state,
+        base_hash,
+        ts,
+        std::process::id(),
+        copy_pool(),
+    );
+    Build::new(None, &mut interner, tasks, Instant::now(), &thread_pool).build();
+
+    cache::finish(cache_state, cfg.cache_path, &thread_pool, ts);
+
+    assert!(cfg.build_path.join("entry/base/fuzz/fuzz_target").exists());
+    // Fuzz runs are never cached, so they don't write a stamp.
+    assert!(!cfg.build_path.join("entry/base/fuzz/@stamp@").exists());
+}
+
 // With `--emit-asm` every library, binary and test object file gets an annotated
 // assembly file next to it. Those files are restored from the cache just like
 // the object files.
