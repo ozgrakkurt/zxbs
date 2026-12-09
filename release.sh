@@ -10,13 +10,13 @@
 #
 # The repository pins nightly in rust-toolchain.toml. This additionally
 # requires the rust-src, rustfmt and clippy components plus the musl target.
-# rustfmt and clippy are needed because check_all.sh lints and formats the fuzz
+# rustfmt and clippy are needed because develop.sh lints and formats the fuzz
 # crate with nightly:
 #   rustup component add rust-src rustfmt clippy --toolchain nightly
 #   rustup target add x86_64-unknown-linux-musl --toolchain nightly
 #
-# Before building, this runs check_all.sh, including the fuzz tests. The fuzz
-# pass uses the default runtime configured in check_all.sh, so it additionally
+# Before building, this runs develop.sh, including the fuzz tests. The fuzz
+# pass uses the default runtime configured in develop.sh, so it additionally
 # needs cargo-hfuzz ("cargo install honggfuzz"), GNU parallel, and honggfuzz's
 # build dependencies (binutils, libunwind and liblzma development files).
 #
@@ -40,8 +40,8 @@ for component in rust-src rustfmt clippy; do
     fi
 done
 
-# Run the same validation as check_all.sh, including the fuzz runs.
-bash ./check_all.sh
+# Run the development cycle from develop.sh, including the fuzz runs.
+bash ./develop.sh
 
 # `crt-static` and a static relocation model produce a regular non-PIE
 # executable with no dynamic loader or shared library dependencies, and

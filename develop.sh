@@ -7,17 +7,17 @@ set -euo pipefail
 # .cargo/config.toml enables -Z panic-abort-tests, so the tests below are built
 # with panic=abort like the release build.
 
-# Seconds to fuzz each target for. Override with `FUZZ_TIME=60 ./check_all.sh`.
+# Seconds to fuzz each target for. Override with `FUZZ_TIME=60 ./develop.sh`.
 FUZZ_TIME="${FUZZ_TIME:-2}"
 
 cargo update
-cargo fmt --check
+cargo fmt
 cargo clippy --all-targets --all-features
 cargo test --all-targets --all-features
 cargo test --all-targets --all-features --release
 
 cargo +nightly update --manifest-path=./fuzz/Cargo.toml
-cargo +nightly fmt --check --manifest-path=./fuzz/Cargo.toml
+cargo +nightly fmt --manifest-path=./fuzz/Cargo.toml
 cargo +nightly clippy --all-targets --all-features --manifest-path=./fuzz/Cargo.toml
 
 # Run every fuzz target in parallel, but keep each target single threaded: one
