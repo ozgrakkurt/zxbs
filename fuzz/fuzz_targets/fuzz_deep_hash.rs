@@ -26,6 +26,7 @@ fn config() -> &'static Config {
         src_path: Path::new("/src"),
         cache_path: Path::new("/cache"),
         time_trace: false,
+        fuzz: false,
         fuzz_time: 2,
         emit_asm: false,
     })
@@ -298,6 +299,7 @@ fn make_info(spec: &Spec, interner: &mut Interner) -> BuildInfo {
         asm,
         bin,
         test,
+        fuzz: vec![Vec::new(); spec.entries.len()],
         deps,
         basic_hash,
     }

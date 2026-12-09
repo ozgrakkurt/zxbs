@@ -185,7 +185,13 @@ pub fn create_build_directories(
             std::fs::create_dir(test_build_path).unwrap();
         });
 
-        // don't need fuzz here as fuzz paths are like <fuzz-dir>/<entry-name>/<test-name>
+        let fuzz_build_path = entry_path.join("fuzz");
+        join_set.spawn(thread_pool, move || {
+            std::fs::create_dir(fuzz_build_path).unwrap();
+        });
+
+        // don't need persistent fuzz dirs here; they are like
+        // <fuzz-dir>/<entry-name>/<fuzz-name>
     }
 
     join_set.join_all();
@@ -202,8 +208,8 @@ pub fn create_build_directories(
         });
 
         let entry_fuzz_path = fuzz_build_path.join(entry_name);
-        for &test_name_idx in info.test[entry_idx].iter() {
-            let path = entry_fuzz_path.join(interner.get(test_name_idx));
+        for &fuzz_name_idx in info.fuzz[entry_idx].iter() {
+            let path = entry_fuzz_path.join(interner.get(fuzz_name_idx));
 
             join_set.spawn(thread_pool, move || {
                 create_dir_if_not_exists(&path);

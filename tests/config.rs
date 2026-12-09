@@ -46,6 +46,7 @@ fn test_default_flag_values() {
     assert!(has_flag(cfg.cxxflags, "-DZX_DEV"));
     assert!(has_flag(cfg.cxxflags, "-g1"));
     assert!(!has_flag(cfg.cxxflags, "-DZX_FUZZ"));
+    assert!(!cfg.fuzz);
     assert_eq!(cfg.fuzz_time, 2);
     assert!(!cfg.emit_asm);
 
@@ -177,6 +178,7 @@ fn test_opt_level_is_used_for_compiling() {
 #[test]
 fn test_fuzz_flags() {
     let cfg = Config::parse_config(flags(&[("--fuzz", None)]));
+    assert!(cfg.fuzz);
     assert!(has_flag(cfg.cxxflags, "-DZX_FUZZ"));
     assert!(has_flag(cfg.cxxflags, "-fsanitize-coverage=trace-pc-guard"));
     assert!(has_flag(cfg.asmflags, "-DZX_FUZZ"));
@@ -343,20 +345,9 @@ fn test_parse_subcommand() {
         }
     );
 
-    // `test` without a target runs all tests, with a target exactly one.
-    let sc = Config::parse_subcommand("test", &mut std::iter::empty::<String>());
-    assert_eq!(sc, Subcommand::TestAll);
-    let sc = Config::parse_subcommand("test", &mut ["base:memcmp"].map(str::to_owned).into_iter());
-    assert_eq!(
-        sc,
-        Subcommand::Test {
-            entry_name: "base".to_owned(),
-            test_name: "memcmp".to_owned(),
-        }
-    );
-
-    // `build`, `fmt` and `clean` take no arguments.
+    // `test`, `build`, `fmt` and `clean` take no arguments.
     for (name, expected) in [
+        ("test", Subcommand::Test),
         ("build", Subcommand::Build),
         ("fmt", Subcommand::Fmt),
         ("clean", Subcommand::Clean),
@@ -373,12 +364,9 @@ fn test_run_subcommand_requires_a_target() {
 }
 
 #[test]
-#[should_panic(expected = "Didn't expect arguments after the test name")]
-fn test_test_subcommand_rejects_extra_arguments() {
-    Config::parse_subcommand(
-        "test",
-        &mut ["base:memcmp", "extra"].map(str::to_owned).into_iter(),
-    );
+#[should_panic(expected = "Didn't expect arguments for `test` subcommand")]
+fn test_test_subcommand_rejects_arguments() {
+    Config::parse_subcommand("test", &mut ["base:memcmp"].map(str::to_owned).into_iter());
 }
 
 #[test]
@@ -413,18 +401,12 @@ fn test_parse_cli_args() {
 #[test]
 fn test_parse_cli_args_with_fuzz_time() {
     let (cfg, sc) = Config::parse_cli_args(
-        &mut ["--fuzz", "--fuzz-time=7", "test", "base:memcmp"]
+        &mut ["--fuzz", "--fuzz-time=7", "test"]
             .map(str::to_owned)
             .into_iter(),
     );
 
     assert_eq!(cfg.fuzz_time, 7);
     assert!(cfg.cxxflags.contains(&"-DZX_FUZZ"));
-    assert_eq!(
-        sc,
-        Subcommand::Test {
-            entry_name: "base".to_owned(),
-            test_name: "memcmp".to_owned(),
-        }
-    );
+    assert_eq!(sc, Subcommand::Test);
 }

@@ -423,14 +423,14 @@ impl LinkBinary {
     }
 }
 
-// Run a test and create the stamp file if the test succeeds.
-// Also passes the $ZX_FUZZ_PATH and $ZX_PARENT_PID env variables to the test binary while running it.
+// Run a regular test and create the stamp file if the test succeeds.
+// Also passes the $ZX_TEST and $ZX_PARENT_PID env variables to the test binary
+// while running it.
 pub struct RunTest {
     pub path: &'static str,
     pub parent_pid: u32,
     pub stamp_hash: Hash,
     pub stamp_path: &'static str,
-    pub fuzz_path: &'static str,
 }
 
 impl RunTest {
@@ -445,7 +445,7 @@ impl RunTest {
 
     pub fn run(&self) {
         let output = match std::process::Command::new(self.path)
-            .env("ZX_FUZZ_PATH", self.fuzz_path)
+            .env("ZX_TEST", "1")
             .env("ZX_PARENT_PID", self.parent_pid.to_string())
             .output()
         {
@@ -476,6 +476,64 @@ impl RunTest {
         }
 
         std::fs::write(self.stamp_path, self.stamp_hash.to_le_bytes()).unwrap()
+    }
+}
+
+// Run a fuzz test. Fuzz runs are never cached: there is no stamp file, so a
+// successful run leaves no artifact behind and the target runs again on the
+// next `test` invocation with the `--fuzz` flag.
+//
+// The binary gets the per-target fuzz directory in $ZX_FUZZ_PATH, the number
+// of seconds it may run in $ZX_FUZZ_TIME, and the zxbs PID in $ZX_PARENT_PID.
+pub struct RunFuzz {
+    pub path: &'static str,
+    pub parent_pid: u32,
+    pub fuzz_path: &'static str,
+    pub fuzz_time: u64,
+}
+
+impl RunFuzz {
+    pub fn print(&self) -> String {
+        let mut out = String::with_capacity(1024);
+
+        out.push_str("RUN_FUZZ ");
+        out.push_str(self.path);
+
+        out
+    }
+
+    pub fn run(&self) {
+        let output = match std::process::Command::new(self.path)
+            .env("ZX_FUZZ_PATH", self.fuzz_path)
+            .env("ZX_FUZZ_TIME", self.fuzz_time.to_string())
+            .env("ZX_PARENT_PID", self.parent_pid.to_string())
+            .output()
+        {
+            Ok(out) => out,
+            Err(e) => {
+                panic!(
+                    "Failed to run command. Command:\n\t{}\nError = {:?}\n",
+                    self.print(),
+                    e,
+                );
+            }
+        };
+
+        if !output.status.success() {
+            let stderr = String::from_utf8(output.stderr).unwrap();
+            eprintln!(
+                "Running a fuzz test failed. Command:\n\t{}\nStatus: {}\nStdErr:\n{}\n",
+                self.print(),
+                output.status,
+                stderr,
+            );
+            std::process::exit(output.status.code().unwrap_or(1));
+        }
+
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        if !stdout.trim().is_empty() {
+            eprintln!("STDOUT of {}:\n{}", self.print(), stdout.as_str());
+        }
     }
 }
 
@@ -669,6 +727,7 @@ pub enum Command {
     LinkBinary(LinkBinary),
     RunBinary(RunBinary),
     RunTest(RunTest),
+    RunFuzz(RunFuzz),
     CacheLoad(CacheLoad),
     CacheStore(CacheStore),
     TestCmd(TestCmd),
@@ -684,6 +743,7 @@ pub enum CommandKind {
     LinkBinary,
     RunBinary,
     RunTest,
+    RunFuzz,
     CacheLoad,
     CacheStore,
     TestCmd,
@@ -700,6 +760,7 @@ impl Command {
             Command::LinkBinary(x) => x.print(),
             Command::RunBinary(x) => x.print(),
             Command::RunTest(x) => x.print(),
+            Command::RunFuzz(x) => x.print(),
             Command::CacheLoad(x) => x.print(),
             Command::CacheStore(x) => x.print(),
             Command::TestCmd(x) => x.print(),
@@ -716,6 +777,7 @@ impl Command {
             Command::LinkBinary(x) => x.run(),
             Command::RunBinary(x) => x.run(),
             Command::RunTest(x) => x.run(),
+            Command::RunFuzz(x) => x.run(),
             Command::CacheLoad(x) => x.run(),
             Command::CacheStore(x) => x.run(),
             Command::TestCmd(x) => x.run(),
@@ -732,6 +794,7 @@ impl Command {
             Command::LinkBinary(_) => CommandKind::LinkBinary,
             Command::RunBinary(_) => CommandKind::RunBinary,
             Command::RunTest(_) => CommandKind::RunTest,
+            Command::RunFuzz(_) => CommandKind::RunFuzz,
             Command::CacheLoad(_) => CommandKind::CacheLoad,
             Command::CacheStore(_) => CommandKind::CacheStore,
             Command::TestCmd(_) => CommandKind::TestCmd,

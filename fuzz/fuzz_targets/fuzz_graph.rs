@@ -31,6 +31,7 @@ fn config() -> &'static Config {
         src_path: Path::new("/src"),
         cache_path: Path::new("/cache"),
         time_trace: false,
+        fuzz: false,
         fuzz_time: 2,
         emit_asm: false,
     })
@@ -66,6 +67,7 @@ fn make_info(
         asm: vec![Vec::new(); n],
         bin,
         test,
+        fuzz: vec![Vec::new(); n],
         deps,
         basic_hash: HashMap::default(),
     }
@@ -242,7 +244,7 @@ fn main() {
 
             let sub_info = make_info(&sub_names, vec![Vec::new(); sub_n], bin, test);
 
-            let kind = count(&mut fuzz_input, 6);
+            let kind = count(&mut fuzz_input, 5);
             let entry = if coin(&mut fuzz_input) {
                 sub_names_str[count(&mut fuzz_input, sub_n)].clone()
             } else {
@@ -257,19 +259,18 @@ fn main() {
             let entry_idx = sub_names_str.iter().position(|name| *name == entry);
             let part_idx = interner.insert(&part);
             let expected = match kind {
-                0 => true, // TestAll
+                0 => true, // Test
                 1 => true, // Build
                 // `fmt` and `clean` are handled in main.rs before scanning, so the
                 // scan-time subcommand check rejects them.
                 2 => false, // Fmt
                 3 => entry_idx.is_some_and(|idx| sub_info.bin[idx].contains(&part_idx)),
-                4 => entry_idx.is_some_and(|idx| sub_info.test[idx].contains(&part_idx)),
-                5 => false, // Clean
+                4 => false, // Clean
                 _ => unreachable!(),
             };
 
             let subcommand = match kind {
-                0 => Subcommand::TestAll,
+                0 => Subcommand::Test,
                 1 => Subcommand::Build,
                 2 => Subcommand::Fmt,
                 3 => Subcommand::RunBinary {
@@ -277,11 +278,7 @@ fn main() {
                     bin_name: part,
                     args: &[],
                 },
-                4 => Subcommand::Test {
-                    entry_name: entry,
-                    test_name: part,
-                },
-                5 => Subcommand::Clean,
+                4 => Subcommand::Clean,
                 _ => unreachable!(),
             };
 

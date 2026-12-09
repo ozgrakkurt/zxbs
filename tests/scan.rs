@@ -89,13 +89,14 @@ fn test_empty() {
     assert!(info.asm.is_empty());
     assert!(info.bin.is_empty());
     assert!(info.test.is_empty());
+    assert!(info.fuzz.is_empty());
     assert!(info.deps.is_empty());
     assert!(info.basic_hash.is_empty());
 
     // An empty tree has nothing to build or run, but the subcommands that
     // don't name a target are still accepted.
     let mut interner = Interner::new();
-    info.check_subcommand(&mut interner, &Subcommand::TestAll);
+    info.check_subcommand(&mut interner, &Subcommand::Test);
     info.check_subcommand(&mut interner, &Subcommand::Build);
 }
 
@@ -172,6 +173,9 @@ fn check_baselib_info(info: &BuildInfo, interner: &mut Interner) {
     for name in ["memcmp", "vec", "arith"] {
         assert!(info.test[i].contains(&interner.insert(name)));
     }
+
+    assert_eq!(info.fuzz[i].len(), 1);
+    assert!(info.fuzz[i].contains(&interner.insert("fuzz_target")));
 
     assert!(info.deps[i].is_empty());
 }
@@ -364,6 +368,7 @@ fn check_all_basic_hashes(
             ("asm", "s"),
             ("bin", "cc"),
             ("test", "cc"),
+            ("fuzz", "cc"),
         ] {
             let (folder, ext) = folder_and_ext;
 
@@ -373,6 +378,7 @@ fn check_all_basic_hashes(
                 "asm" => info.asm[i].iter().map(|&p| interner.get(p)).collect(),
                 "bin" => info.bin[i].iter().map(|&p| interner.get(p)).collect(),
                 "test" => info.test[i].iter().map(|&p| interner.get(p)).collect(),
+                "fuzz" => info.fuzz[i].iter().map(|&p| interner.get(p)).collect(),
                 _ => unreachable!(),
             };
 
@@ -404,23 +410,17 @@ fn test_simple() {
     assert_eq!(info.asm.len(), 3);
     assert_eq!(info.bin.len(), 3);
     assert_eq!(info.test.len(), 3);
+    assert_eq!(info.fuzz.len(), 3);
     assert_eq!(info.deps.len(), 3);
 
     check_baselib_info(&info, &mut interner);
     check_iolib_info(&info, &mut interner);
     check_myapp_info(&info, &mut interner);
 
-    check_all_basic_hashes(&info, &interner, tree.cfg.src_path.to_str().unwrap(), 23);
+    check_all_basic_hashes(&info, &interner, tree.cfg.src_path.to_str().unwrap(), 24);
 
     // check_subcommand accepts every subcommand that refers to parts that
     // actually exist.
-    info.check_subcommand(
-        &mut interner,
-        &Subcommand::Test {
-            entry_name: "base".to_owned(),
-            test_name: "memcmp".to_owned(),
-        },
-    );
     info.check_subcommand(
         &mut interner,
         &Subcommand::RunBinary {
@@ -429,12 +429,12 @@ fn test_simple() {
             args: &[],
         },
     );
-    info.check_subcommand(&mut interner, &Subcommand::TestAll);
+    info.check_subcommand(&mut interner, &Subcommand::Test);
     info.check_subcommand(&mut interner, &Subcommand::Build);
 }
 
 // The subcommand arguments are checked against the scan results. Anything
-// that doesn't name an existing entry, binary or test must be reported.
+// that doesn't name an existing entry or binary must be reported.
 #[test]
 fn test_try_check_subcommand_errors() {
     let (_tree, info, mut interner) = make_tree(|src| {
@@ -447,30 +447,15 @@ fn test_try_check_subcommand_errors() {
     let err = info
         .try_check_subcommand(
             &mut interner,
-            &Subcommand::Test {
+            &Subcommand::RunBinary {
                 entry_name: "nosuch".to_owned(),
-                test_name: "whatever".to_owned(),
+                bin_name: "whatever".to_owned(),
+                args: &[],
             },
         )
         .unwrap_err();
     assert!(
         err.contains("an entry with this name wasn't found"),
-        "unexpected error: {}",
-        err
-    );
-
-    // The entry exists but the test doesn't.
-    let err = info
-        .try_check_subcommand(
-            &mut interner,
-            &Subcommand::Test {
-                entry_name: "base".to_owned(),
-                test_name: "nosuch".to_owned(),
-            },
-        )
-        .unwrap_err();
-    assert!(
-        err.contains("doesn't have a test named `nosuch`"),
         "unexpected error: {}",
         err
     );
@@ -533,13 +518,6 @@ fn test_more_trees() {
         check_deps(&info, &mut interner, i, &[]);
         check_all_basic_hashes(&info, &interner, tree.cfg.src_path.to_str().unwrap(), 9);
 
-        info.check_subcommand(
-            &mut interner,
-            &Subcommand::Test {
-                entry_name: "diamond".to_owned(),
-                test_name: "left".to_owned(),
-            },
-        );
         info.check_subcommand(
             &mut interner,
             &Subcommand::RunBinary {

@@ -25,10 +25,10 @@ fn copy_pool() -> &'static CopyPool {
     POOL.get_or_init(|| CopyPool::new(4))
 }
 
-// The source tree contains 3 entries with a total of 52 build artifacts that
+// The source tree contains 3 entries with a total of 54 build artifacts that
 // get stored to the cache. A fully cached rebuild produces one cache load
 // task per artifact.
-const NUM_ARTIFACTS: usize = 52;
+const NUM_ARTIFACTS: usize = 54;
 
 #[test]
 fn test_smoke() {
@@ -70,13 +70,13 @@ fn test_smoke() {
             &mut cache_state,
             ts,
         );
-        info.check_subcommand(&mut interner, &Subcommand::TestAll);
+        info.check_subcommand(&mut interner, &Subcommand::Test);
 
         directory::setup_build_directories(cfg, &info, &interner, &thread_pool);
 
         let tasks = plan(
             cfg,
-            &Subcommand::TestAll,
+            &Subcommand::Test,
             &mut interner,
             &info,
             &mut cache_state,
@@ -85,7 +85,7 @@ fn test_smoke() {
             std::process::id(),
             copy_pool(),
         );
-        assert_eq!(tasks.len(), 93);
+        assert_eq!(tasks.len(), 97);
 
         Build::new(None, &mut interner, tasks, Instant::now(), &thread_pool).build();
 
@@ -103,6 +103,9 @@ fn test_smoke() {
         assert!(build_path.join("entry/myapp/lib/libmyapp.a").exists());
         assert!(build_path.join("entry/myapp/bin/myapp").exists());
         assert!(build_path.join("entry/io/bin/direct_io_example").exists());
+        // Fuzz binaries are built even without `--fuzz`, they just don't run.
+        assert!(build_path.join("entry/base/fuzz/fuzz_target").exists());
+        assert!(!build_path.join("entry/base/fuzz/@stamp@").exists());
 
         for (entry_name, test_name) in [
             ("base", "memcmp"),
@@ -144,7 +147,7 @@ fn test_smoke() {
 
         let tasks = plan(
             cfg,
-            &Subcommand::TestAll,
+            &Subcommand::Test,
             &mut interner,
             &info,
             &mut cache_state,
@@ -243,8 +246,8 @@ fn test_asm_output() {
 
     let base_hash = calculate_base_hash(cfg, &thread_pool);
 
-    // Every artifact of the base tree that is built from a library, binary or
-    // test source file.
+    // Every artifact of the base tree that is built from a library, binary,
+    // test or fuzz source file.
     let objects = [
         "entry/base/lib/memcmp",
         "entry/base/lib/memcpy",
@@ -252,6 +255,7 @@ fn test_asm_output() {
         "entry/base/test/memcmp",
         "entry/base/test/vec",
         "entry/base/test/arith",
+        "entry/base/fuzz/fuzz_target",
     ];
 
     // First run: a full build from a cold cache.
@@ -284,9 +288,9 @@ fn test_asm_output() {
             copy_pool(),
         );
 
-        // 39 normal tasks plus a compile and a store for each of the 6
+        // 43 normal tasks plus a compile and a store for each of the 7
         // emitted assembly files.
-        assert_eq!(tasks.len(), 39 + 2 * objects.len());
+        assert_eq!(tasks.len(), 43 + 2 * objects.len());
 
         Build::new(None, &mut interner, tasks, Instant::now(), &thread_pool).build();
 
@@ -344,8 +348,8 @@ fn test_asm_output() {
             copy_pool(),
         );
 
-        // 22 regular artifacts + 6 assembly files.
-        assert_eq!(tasks.len(), 22 + objects.len());
+        // 24 regular artifacts + 7 assembly files.
+        assert_eq!(tasks.len(), 24 + objects.len());
         assert!(
             tasks
                 .iter()

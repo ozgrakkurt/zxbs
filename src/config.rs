@@ -16,11 +16,7 @@ pub enum Subcommand {
         bin_name: String,
         args: &'static [&'static str],
     },
-    TestAll,
-    Test {
-        entry_name: String,
-        test_name: String,
-    },
+    Test,
     Build,
     Fmt,
     Clean,
@@ -42,6 +38,9 @@ pub struct Config {
     pub src_path: &'static Path,
     pub cache_path: &'static Path,
     pub time_trace: bool,
+    /// Whether compiler fuzz instrumentation and `-DZX_FUZZ` are enabled, and
+    /// whether fuzz targets are run by the `test` subcommand.
+    pub fuzz: bool,
     /// Number of seconds fuzz test binaries are allowed to run. Passed to the
     /// fuzz binary as `ZX_FUZZ_TIME`.
     pub fuzz_time: u64,
@@ -331,19 +330,11 @@ impl Config {
                 }
             }
             "test" => {
-                if let Some(arg) = args.next() {
-                    let (entry_name, test_name) = parse_subcommand_arg(&arg);
-                    assert!(
-                        args.next().is_none(),
-                        "Didn't expect arguments after the test name in `test` subcommand"
-                    );
-                    Subcommand::Test {
-                        entry_name,
-                        test_name,
-                    }
-                } else {
-                    Subcommand::TestAll
-                }
+                assert!(
+                    args.next().is_none(),
+                    "Didn't expect arguments for `test` subcommand"
+                );
+                Subcommand::Test
             }
             "build" => {
                 assert!(
@@ -469,6 +460,7 @@ impl Config {
             asmflags,
             ldflags,
             time_trace,
+            fuzz,
             fuzz_time,
             emit_asm,
         }

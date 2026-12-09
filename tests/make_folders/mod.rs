@@ -156,6 +156,25 @@ pub fn make_baselib(src_path: &Path) {
         .unwrap();
     }
 
+    let fuzz_path = path.join("fuzz");
+    std::fs::create_dir(&fuzz_path).unwrap();
+
+    std::fs::write(
+        fuzz_path.join("fuzz_target.cc"),
+        r#"
+            import base;
+
+            int main(void) {
+                int res = base::add(1, 2);
+                if (res != 3) {
+                    __builtin_trap();
+                }
+                return 0;
+            }
+        "#,
+    )
+    .unwrap();
+
     std::fs::write(path.join("deps"), "").unwrap();
 }
 

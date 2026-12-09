@@ -11,7 +11,7 @@ use zxbs::copy_pool::CopyPool;
 use zxbs::directory;
 use zxbs::hash::{Hash, HashMap, hash_bytes};
 use zxbs::interner::{Interner, Str};
-use zxbs::plan::{self, make_module_artifact_name, should_run_binary, should_run_test};
+use zxbs::plan::{self, make_module_artifact_name, should_run_binary};
 use zxbs::scan::{self, BuildInfo};
 use zxbs::thread_pool::ThreadPool;
 use zxbs::timestamp::timestamp;
@@ -34,16 +34,17 @@ fn copy_pool() -> &'static CopyPool {
 //
 // base:  5 modules * (1 compile + 2 stores) + 2 lib objs * 2
 //        + 1 asm obj * 2 + 1 archive * 2
-//        + 3 tests * 6 + 1 bin * 4                          = 45
+//        + 3 tests * 6 + 1 fuzz target * 4 + 1 bin * 4      = 49
 // io:    5 modules * 3 + 0 lib objs * 2 + 1 archive * 2
 //        + 3 tests * 6 + 1 bin * 4                          = 39
 // myapp: 1 module * 3 + 0 lib objs * 2 + 1 archive * 2
 //        + 0 tests * 6 + 1 bin * 4                          = 9
 //
-// for a total of 93 tasks. 52 distinct artifacts get stored to the cache
-// (93 - 41 non-store commands).
-const NUM_TASKS: usize = 93;
-const NUM_STORED_ARTIFACTS: usize = 52;
+// for a total of 97 tasks. 54 distinct artifacts get stored to the cache
+// (97 - 43 non-store commands). Fuzz targets are built but not run because
+// these tests plan without `--fuzz`.
+const NUM_TASKS: usize = 97;
+const NUM_STORED_ARTIFACTS: usize = 54;
 const PARENT_PID: u32 = 1234;
 
 fn make_config(folder: &str) -> &'static Config {
@@ -80,31 +81,6 @@ fn as_strs(list: &[String]) -> Vec<&str> {
 }
 
 #[test]
-fn test_should_run_test() {
-    let sc = Subcommand::TestAll;
-    assert!(should_run_test(&sc, "a", "b"));
-    assert!(!should_run_test(&Subcommand::Build, "a", "b"));
-    assert!(!should_run_test(&Subcommand::Fmt, "a", "b"));
-    assert!(!should_run_test(
-        &Subcommand::RunBinary {
-            entry_name: "a".to_owned(),
-            bin_name: "b".to_owned(),
-            args: &[],
-        },
-        "a",
-        "b",
-    ));
-
-    let sc = Subcommand::Test {
-        entry_name: "a".to_owned(),
-        test_name: "t".to_owned(),
-    };
-    assert!(should_run_test(&sc, "a", "t"));
-    assert!(!should_run_test(&sc, "a", "x"));
-    assert!(!should_run_test(&sc, "b", "t"));
-}
-
-#[test]
 fn test_should_run_binary() {
     let sc = Subcommand::RunBinary {
         entry_name: "a".to_owned(),
@@ -119,18 +95,7 @@ fn test_should_run_binary() {
     assert_eq!(should_run_binary(&sc, "c", "b"), None);
 
     assert_eq!(should_run_binary(&Subcommand::Build, "a", "b"), None);
-    assert_eq!(should_run_binary(&Subcommand::TestAll, "a", "b"), None);
-    assert_eq!(
-        should_run_binary(
-            &Subcommand::Test {
-                entry_name: "a".to_owned(),
-                test_name: "b".to_owned(),
-            },
-            "a",
-            "b",
-        ),
-        None,
-    );
+    assert_eq!(should_run_binary(&Subcommand::Test, "a", "b"), None);
 }
 
 fn run_plan_with_subcommand(subcommand: Subcommand) {
@@ -205,7 +170,7 @@ fn test_empty() {
 
     let tasks = plan::plan(
         cfg,
-        &Subcommand::TestAll,
+        &Subcommand::Test,
         &mut interner,
         &info,
         &mut cache_state,
@@ -374,7 +339,6 @@ fn check_run_test_task(
     task: &Task,
     interner: &Interner,
     build_path: &str,
-    fuzz_path: &str,
     entry_name: &str,
     test_name: &str,
 ) {
@@ -385,7 +349,6 @@ fn check_run_test_task(
         "{}/entry/{}/test/@stamp@/{}",
         build_path, entry_name, test_name
     );
-    let test_fuzz_path = format!("{}/{}/{}", fuzz_path, entry_name, test_name);
 
     assert_eq!(strs(interner, &task.inputs), vec![exe_path.as_str()]);
     assert_eq!(strs(interner, &task.outputs), vec![stamp_path.as_str()]);
@@ -395,8 +358,35 @@ fn check_run_test_task(
             assert_eq!(rt.path, exe_path);
             assert_eq!(rt.parent_pid, PARENT_PID);
             assert_eq!(rt.stamp_path, stamp_path);
-            assert_eq!(rt.fuzz_path, test_fuzz_path);
             assert_ne!(rt.stamp_hash, 0);
+        }
+        _ => unreachable!(),
+    }
+}
+
+fn check_run_fuzz_task(
+    task: &Task,
+    interner: &Interner,
+    build_path: &str,
+    fuzz_path: &str,
+    entry_name: &str,
+    fuzz_name: &str,
+    fuzz_time: u64,
+) {
+    assert_eq!(interner.get(task.part_name), fuzz_name);
+
+    let exe_path = format!("{}/entry/{}/fuzz/{}", build_path, entry_name, fuzz_name);
+    let target_fuzz_path = format!("{}/{}/{}", fuzz_path, entry_name, fuzz_name);
+
+    assert_eq!(strs(interner, &task.inputs), vec![exe_path.as_str()]);
+    assert!(task.outputs.is_empty());
+
+    match &task.command {
+        Some(Command::RunFuzz(rf)) => {
+            assert_eq!(rf.path, exe_path);
+            assert_eq!(rf.parent_pid, PARENT_PID);
+            assert_eq!(rf.fuzz_path, target_fuzz_path);
+            assert_eq!(rf.fuzz_time, fuzz_time);
         }
         _ => unreachable!(),
     }
@@ -416,6 +406,7 @@ fn check_entry_tasks(
     lib_paths: &[String],
     cache_files_path: &str,
     emit_asm: bool,
+    run_fuzz: Option<u64>,
     store_hashes: &mut Vec<Hash>,
 ) {
     let entry_name = interner.get(info.name[eidx]).to_owned();
@@ -702,14 +693,7 @@ fn check_entry_tasks(
         );
         i += 1;
 
-        check_run_test_task(
-            entry_tasks[i],
-            interner,
-            build_path,
-            fuzz_path,
-            &entry_name,
-            test_name,
-        );
+        check_run_test_task(entry_tasks[i], interner, build_path, &entry_name, test_name);
         i += 1;
 
         let stamp_path = format!(
@@ -724,6 +708,88 @@ fn check_entry_tasks(
             store_hashes,
         );
         i += 1;
+    }
+
+    // Fuzz tasks: obj, link, and a run when fuzzing is enabled. Fuzz runs have
+    // no stamp and no cache store.
+    for &part in info.fuzz[eidx].iter() {
+        let fuzz_name = interner.get(part);
+
+        check_obj_task(
+            entry_tasks[i],
+            interner,
+            build_path,
+            src_path,
+            &entry_name,
+            fuzz_name,
+            "fuzz",
+        );
+        i += 1;
+
+        let obj_path = format!("{}/entry/{}/fuzz/{}.o", build_path, entry_name, fuzz_name);
+        check_store_task(
+            entry_tasks[i],
+            interner,
+            &obj_path,
+            cache_files_path,
+            store_hashes,
+        );
+        i += 1;
+
+        if emit_asm {
+            let asm_path = format!("{}/entry/{}/fuzz/{}.s", build_path, entry_name, fuzz_name);
+            check_asm_task(
+                entry_tasks[i],
+                interner,
+                &format!("{}/{}/fuzz/{}.cc", src_path, entry_name, fuzz_name),
+                &asm_path,
+                &[format!("{}/mod/{}.pcm", build_path, entry_name)],
+            );
+            i += 1;
+
+            check_store_task(
+                entry_tasks[i],
+                interner,
+                &asm_path,
+                cache_files_path,
+                store_hashes,
+            );
+            i += 1;
+        }
+
+        check_link_task(
+            entry_tasks[i],
+            interner,
+            build_path,
+            &entry_name,
+            fuzz_name,
+            "fuzz",
+            lib_paths,
+        );
+        i += 1;
+
+        let exe_path = format!("{}/entry/{}/fuzz/{}", build_path, entry_name, fuzz_name);
+        check_store_task(
+            entry_tasks[i],
+            interner,
+            &exe_path,
+            cache_files_path,
+            store_hashes,
+        );
+        i += 1;
+
+        if let Some(fuzz_time) = run_fuzz {
+            check_run_fuzz_task(
+                entry_tasks[i],
+                interner,
+                build_path,
+                fuzz_path,
+                &entry_name,
+                fuzz_name,
+                fuzz_time,
+            );
+            i += 1;
+        }
     }
 
     // Bin tasks: obj, link for each bin.
@@ -847,7 +913,7 @@ fn test_simple() {
 
     let tasks = plan::plan(
         cfg,
-        &Subcommand::TestAll,
+        &Subcommand::Test,
         &mut interner,
         &info,
         &mut cache_state,
@@ -874,7 +940,7 @@ fn test_simple() {
         );
         let tasks2 = plan::plan(
             cfg,
-            &Subcommand::TestAll,
+            &Subcommand::Test,
             &mut interner,
             &info,
             &mut cache_state,
@@ -898,7 +964,7 @@ fn test_simple() {
         let entry_tasks: Vec<&Task> = tasks.iter().filter(|t| t.entry_index == eidx).collect();
 
         let expected_num_tasks = match entry_name {
-            "base" => 45,
+            "base" => 49,
             "io" => 39,
             "myapp" => 9,
             _ => unreachable!(),
@@ -936,6 +1002,7 @@ fn test_simple() {
             &lib_paths,
             cache_files_path,
             cfg.emit_asm,
+            None,
             &mut store_hashes,
         );
     }
@@ -946,43 +1013,6 @@ fn test_simple() {
     let mut seen = std::collections::HashSet::new();
     for hash in store_hashes.iter() {
         assert!(seen.insert(*hash));
-    }
-
-    // The `test` subcommand only runs the selected test.
-    {
-        let mut cache_state = cache::load(
-            Path::new(&format!("{}/cache3", folder.as_str())),
-            &thread_pool,
-            ts,
-        );
-        let tasks = plan::plan(
-            cfg,
-            &Subcommand::Test {
-                entry_name: "base".to_owned(),
-                test_name: "memcmp".to_owned(),
-            },
-            &mut interner,
-            &info,
-            &mut cache_state,
-            0,
-            ts,
-            PARENT_PID,
-            copy_pool(),
-        );
-
-        let run_tests: Vec<&Task> = tasks
-            .iter()
-            .filter(|t| matches!(t.command, Some(Command::RunTest(_))))
-            .collect();
-        assert_eq!(run_tests.len(), 1);
-        assert_eq!(interner.get(run_tests[0].entry_name), "base");
-        assert_eq!(interner.get(run_tests[0].part_name), "memcmp");
-
-        assert!(
-            tasks
-                .iter()
-                .all(|t| !matches!(t.command, Some(Command::RunBinary(_)))),
-        );
     }
 
     // The `run` subcommand only runs the selected binary.
@@ -1054,7 +1084,7 @@ fn test_simple() {
             copy_pool(),
         );
 
-        // Same as TestAll but without the run+store task pair of each of the
+        // Same as Test but without the run+store task pair of each of the
         // 6 tests.
         assert_eq!(tasks.len(), NUM_TASKS - 6 * 2);
 
@@ -1065,8 +1095,89 @@ fn test_simple() {
     }
 }
 
-// Every test gets a persistent fuzz directory. Repeated directory setup must
-// recreate the `out` tree without deleting the fuzz directories.
+// Without `--fuzz` the fuzz binaries are still built, but they are not run.
+// With `--fuzz` every regular test and every fuzz target runs, and fuzz runs
+// carry no stamp/cache store.
+#[test]
+fn test_fuzz_targets_run_only_with_fuzz() {
+    let folder = TempDir::new();
+    let cfg = make_config_with_extra_flags(folder.as_str(), &[("--fuzz", None)]);
+    make_baselib(Path::new(cfg.src_path));
+
+    let thread_pool = ThreadPool::new(8);
+    let ts = timestamp();
+    let mut cache_state = cache::load(cfg.cache_path, &thread_pool, ts);
+    let mut interner = Interner::new();
+    let info = scan::scan(
+        cfg,
+        &mut interner,
+        &thread_pool,
+        copy_pool(),
+        0,
+        &mut cache_state,
+        ts,
+    );
+
+    let tasks = plan::plan(
+        cfg,
+        &Subcommand::Test,
+        &mut interner,
+        &info,
+        &mut cache_state,
+        0,
+        ts,
+        PARENT_PID,
+        copy_pool(),
+    );
+
+    let run_fuzz: Vec<&Task> = tasks
+        .iter()
+        .filter(|t| matches!(t.command, Some(Command::RunFuzz(_))))
+        .collect();
+    assert_eq!(run_fuzz.len(), 1);
+    assert_eq!(interner.get(run_fuzz[0].entry_name), "base");
+
+    check_run_fuzz_task(
+        run_fuzz[0],
+        &interner,
+        cfg.build_path.to_str().unwrap(),
+        cfg.fuzz_path.to_str().unwrap(),
+        "base",
+        "fuzz_target",
+        cfg.fuzz_time,
+    );
+
+    // Regular tests run as usual alongside the fuzz targets.
+    let run_tests: Vec<&Task> = tasks
+        .iter()
+        .filter(|t| matches!(t.command, Some(Command::RunTest(_))))
+        .collect();
+    assert_eq!(run_tests.len(), 3);
+
+    // The only fuzz cache stores are the object and executable. The run itself
+    // is not cached and produces no stamp.
+    let fuzz_stores: Vec<&Task> = tasks
+        .iter()
+        .filter(|t| {
+            matches!(
+                &t.command,
+                Some(Command::CacheStore(cs))
+                    if cs.file_path.contains("/entry/base/fuzz/")
+            )
+        })
+        .collect();
+    assert_eq!(fuzz_stores.len(), 2);
+    assert!(fuzz_stores.iter().all(|task| {
+        let path = match &task.command {
+            Some(Command::CacheStore(cs)) => cs.file_path,
+            _ => unreachable!(),
+        };
+        !path.contains("@stamp@")
+    }));
+}
+
+// Every fuzz target gets a persistent fuzz directory. Repeated directory setup
+// must recreate the `out` tree without deleting the fuzz directories.
 #[test]
 fn test_fuzz_directories_are_persisted_across_setups() {
     let folder = TempDir::new();
@@ -1089,7 +1200,7 @@ fn test_fuzz_directories_are_persisted_across_setups() {
 
     directory::setup_build_directories(cfg, &info, &interner, &thread_pool);
 
-    let fuzz_path = cfg.fuzz_path.join("base").join("memcmp");
+    let fuzz_path = cfg.fuzz_path.join("base").join("fuzz_target");
     assert!(fuzz_path.is_dir());
 
     let marker = fuzz_path.join("corpus");
@@ -1098,6 +1209,7 @@ fn test_fuzz_directories_are_persisted_across_setups() {
     directory::setup_build_directories(cfg, &info, &interner, &thread_pool);
 
     assert!(cfg.build_path.join("entry/base/test").is_dir());
+    assert!(cfg.build_path.join("entry/base/fuzz").is_dir());
     assert_eq!(std::fs::read(&marker).unwrap(), b"corpus data");
 }
 
@@ -1130,7 +1242,7 @@ fn test_asm() {
 
     let tasks = plan::plan(
         cfg,
-        &Subcommand::TestAll,
+        &Subcommand::Test,
         &mut interner,
         &info,
         &mut cache_state,
@@ -1140,9 +1252,9 @@ fn test_asm() {
         copy_pool(),
     );
 
-    // 45 tasks for the base tree plus a compile and a store for each of its
-    // 6 library, test and binary object files.
-    assert_eq!(tasks.len(), 45 + 2 * 6);
+    // 49 tasks for the base tree plus a compile and a store for each of its
+    // 7 library, test, fuzz and binary object files.
+    assert_eq!(tasks.len(), 49 + 2 * 7);
 
     let build_path = cfg.build_path.to_str().unwrap();
     let fuzz_path = cfg.fuzz_path.to_str().unwrap();
@@ -1163,11 +1275,12 @@ fn test_asm() {
         &lib_paths,
         cache_files_path,
         true,
+        None,
         &mut store_hashes,
     );
 
-    // 25 regular artifacts + 6 assembly files.
-    assert_eq!(store_hashes.len(), 25 + 6);
+    // 27 regular artifacts + 7 assembly files.
+    assert_eq!(store_hashes.len(), 27 + 7);
 
     let mut seen = std::collections::HashSet::new();
     for hash in store_hashes.iter() {
@@ -1196,7 +1309,7 @@ fn test_asm() {
             }
         }
     }
-    assert_eq!(num_asm_outputs, 6);
+    assert_eq!(num_asm_outputs, 7);
 
     // Warm cache: every assembly file is restored from the cache with the
     // same dependency inputs as the compile task it replaces.
@@ -1207,7 +1320,7 @@ fn test_asm() {
     let mut warm_state = cache::load(cfg.cache_path, &thread_pool, ts);
     let warm_tasks = plan::plan(
         cfg,
-        &Subcommand::TestAll,
+        &Subcommand::Test,
         &mut interner,
         &info,
         &mut warm_state,
@@ -1216,7 +1329,7 @@ fn test_asm() {
         PARENT_PID,
         copy_pool(),
     );
-    assert_eq!(warm_tasks.len(), 25 + 6);
+    assert_eq!(warm_tasks.len(), 27 + 7);
 
     let mut num_asm_loads = 0;
     for task in warm_tasks.iter() {
@@ -1239,7 +1352,7 @@ fn test_asm() {
             ),
         }
     }
-    assert_eq!(num_asm_loads, 6);
+    assert_eq!(num_asm_loads, 7);
 }
 
 // Check the complete task list of a tree: the totals against the expected
@@ -1275,7 +1388,7 @@ fn check_tree(
 
     let tasks = plan::plan(
         cfg,
-        &Subcommand::TestAll,
+        &Subcommand::Test,
         &mut interner,
         &info,
         &mut cache_state,
@@ -1329,6 +1442,7 @@ fn check_tree(
             &lib_paths,
             cache_files_path,
             cfg.emit_asm,
+            None,
             &mut store_hashes,
         );
     }
@@ -1456,7 +1570,7 @@ fn test_cache_state() {
     // everything.
     let cold_tasks = plan::plan(
         cfg,
-        &Subcommand::TestAll,
+        &Subcommand::Test,
         &mut interner,
         &info,
         &mut cache_state,
@@ -1501,7 +1615,7 @@ fn test_cache_state() {
         let mut warm_state = cache::load(cfg.cache_path, &thread_pool, ts);
         let warm_tasks = plan::plan(
             cfg,
-            &Subcommand::TestAll,
+            &Subcommand::Test,
             &mut interner,
             &info,
             &mut warm_state,
@@ -1583,7 +1697,7 @@ fn test_cache_state() {
         let mut partial_state = cache::load(partial_cache_dir, &thread_pool, ts);
         let partial_tasks = plan::plan(
             cfg,
-            &Subcommand::TestAll,
+            &Subcommand::Test,
             &mut interner,
             &info,
             &mut partial_state,
@@ -2180,7 +2294,7 @@ fn test_builds_test_named_stamp() {
         directory::setup_build_directories(cfg, &info, &interner, &thread_pool);
         let tasks = plan::plan(
             cfg,
-            &Subcommand::TestAll,
+            &Subcommand::Test,
             &mut interner,
             &info,
             &mut cache_state,
@@ -2228,7 +2342,7 @@ fn test_builds_test_named_stamp() {
         directory::setup_build_directories(cfg, &info, &interner, &thread_pool);
         let tasks = plan::plan(
             cfg,
-            &Subcommand::TestAll,
+            &Subcommand::Test,
             &mut interner,
             &info,
             &mut cache_state,

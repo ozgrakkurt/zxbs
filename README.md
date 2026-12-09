@@ -84,7 +84,7 @@ Available flags are:
 - `--opt-level=<level>`. This is directly passed to the c++ compiler via the `-O` flag. Defaults to `0`.
 - `--[no-]dev-mode`. Enables or disables the `-DZX_DEV` definition passed into the c++ code. Defaults to enabled. Intended to toggle extra assertions and safeguards.
 - `--[no-]debug-info`. Enables or disables debug info generation via c++ compiler flags like `-g`. Defaults to enabled. This also toggles frame pointer omittance and the `-DZX_DEBUG_INFO` macro.
-- `--[no-]fuzz`. Enables or disables compiler instrumentation for fuzzing and also controls the `-DZX_FUZZ` define passed into the c++ code. Defaults to disabled.
+- `--[no-]fuzz`. Enables or disables compiler instrumentation for fuzzing, the `-DZX_FUZZ` define passed into the c++ code, and running fuzz targets from the `test` subcommand. Defaults to disabled.
 - `--fuzz-time=<seconds>`. Number of seconds each fuzz test binary is allowed to run. Passed to the fuzz binary as `ZX_FUZZ_TIME`. Requires `--fuzz`. Defaults to `2`.
 - `--src-dir=<path>`. Path to the source directory. Defaults to `src`.
 - `--build-dir=<path>`. Path to build output directory. Defaults to `build`.
@@ -93,7 +93,7 @@ Available flags are:
 
 Available subcommands are:
 - `run <entry_name:binary_name> [target_arg]*` -> Builds everything and runs the indicated binary target. The [target_arg]* list is passed through to the binary that is being run.
-- `test [entry_name:test_name]` -> Builds everything and runs the indicated test or runs all tests if there is no argument.
+- `test` -> Builds everything and runs all regular tests. Fuzz targets are built too, and are run as well when `--fuzz` is enabled.
 - `build` -> Just builds everything.
 - `fmt` -> Formats all of the source files using clang-format.
 - `clean` -> Deletes the build folder. This includes all build artifacts, the cache and fuzz files.
@@ -109,7 +109,7 @@ Regular C++ files use the `.cc` extension.
 Dependencies between parts (entries) of the project are specified with `deps` files.
 
 - A project consists of entries.
-- An entry consists of module (`mod`), library (`lib`), assembly (`asm`), test (`test`) and binary (`bin`) folders.
+- An entry consists of module (`mod`), library (`lib`), assembly (`asm`), test (`test`), fuzz (`fuzz`) and binary (`bin`) folders.
 - An entry may have a `deps` file which includes a newline separated list of names of entries that this entry depends on.
 - Module folder consists of `.cppm` files. Each file is expected to export a submodule named `<entry_name>:<module_file_name>`.
 - Module folder is expected to contain a module file named `<entry_name>.cppm` which is expected to define the root module `<entry_name>`. The root module is expected to import all submodules of that entry.
@@ -117,6 +117,7 @@ Dependencies between parts (entries) of the project are specified with `deps` fi
 - Assembly folder consists of `.s` files. Each file is compiled into an object file (`.o`) and archived into the entry's static library together with the library files.
 - Assembly files are plain assembly: they don't go through the C++ preprocessor or the module system.
 - Test folder consists of `.cc` files. Each file is compiled into an object file (`.o`) and linked to an executable file.
+- Fuzz folder consists of `.cc` files. Each file is compiled into an object file (`.o`) and linked to an executable file. Fuzz executables are built with every `test`/`build`, but only run by the `test` subcommand with the `--fuzz` flag.
 - Binary folder consists of `.cc` files. Each file is compiled into an object file (`.o`) and linked into an executable file.
 
 ### Source Directory
@@ -134,8 +135,10 @@ Dependencies between parts (entries) of the project are specified with `deps` fi
     │   └── <asm_file>.s
     ├── bin/                       # optional
     │   └── <binary_target_name>.cc
-    └── test/                      # optional
-        └── <test_name>.cc
+    ├── test/                      # optional
+    │   └── <test_name>.cc
+    └── fuzz/                      # optional
+        └── <fuzz_target_name>.cc
 ```
 
 ### Output Directory
@@ -158,15 +161,18 @@ Dependencies between parts (entries) of the project are specified with `deps` fi
 │   │       ├── bin/
 │   │       │   ├── <binary_target_name>.o
 │   │       │   └── <binary_target_name>
-│   │       └── test/
-│   │           ├── <test_name>.o
-│   │           ├── <test_name>
-│   │           └── @stamp@/
-│   │               └── <test_name>
+│   │       ├── test/
+│   │       │   ├── <test_name>.o
+│   │       │   ├── <test_name>
+│   │       │   └── @stamp@/
+│   │       │       └── <test_name>
+│   │       └── fuzz/
+│   │           ├── <fuzz_target_name>.o
+│   │           └── <fuzz_target_name>
 │   └── time_trace.json          # with --time-trace
-├── fuzz/                        # persistent per-test fuzz directories
+├── fuzz/                        # persistent per-fuzz-target directories
 │   └── <entry_name>/
-│       └── <test_name>/         # exposed as $ZX_FUZZ_PATH
+│       └── <fuzz_target_name>/  # exposed as $ZX_FUZZ_PATH
 ├── cache/                       # persistent cache
 └── lock                         # directory lock
 ```
@@ -179,7 +185,7 @@ If an entry `A` depends on another entry `B`, all `.cc` and `.cppm` files of `A`
 
 Imports of this form are *not* allowed: `import B:submodule;`. The module `B` should re-export all submodules of `B` intended to be public, so `import B:submodule` form should never be needed.
 
-Every executable output (binary or test) of `A` will be linked with all static library archives that are in the dependency chain. This includes the transitive dependencies
+Every executable output (binary, test or fuzz target) of `A` will be linked with all static library archives that are in the dependency chain. This includes the transitive dependencies
 that come from `B`. It also includes static library output of `A`.
 
 `.cc` files are allowed to `import A;` or `import B;`. They are not allowed to import transitive dependencies.
@@ -190,13 +196,11 @@ Both `.cc` and `.cppm` files are allowed to import direct dependencies of `A` us
 
 ## Tests
 
-Using the regular `test` subcommand without an argument runs all tests.
-
-If a specific `<entry>:<test>` is passed when using the `test` command, then only the specified test is run.
+The `test` subcommand runs all regular tests. With `--fuzz` it also runs all fuzz targets.
 
 Tests are expected to be regular binary files, the build system checks if the executable returns status code `0` to decide if a test succeeded.
 
-Tests run with the `ZX_PARENT_PID` environment variable set to the process ID of the `zxbs` process.
+Tests run with the `ZX_TEST=1` and `ZX_PARENT_PID` environment variables set. `ZX_PARENT_PID` is the process ID of the `zxbs` process.
 
 Successful tests are cached. So tests are expected to always be deterministic. Meaning they should always produce the same result.
 
@@ -204,25 +208,23 @@ If a test fails, the build system will log the `STDERR` of the test executable i
 
 ## Fuzz Tests
 
-Fuzz tests are expected to be implemented as regular tests (as a `.cc` file under the `test` folder).
+Fuzz tests are `.cc` files under the `fuzz` folder of an entry. They are compiled and linked into fuzz executables.
 
-Only difference is that they are expected to be controlled by the `ZX_FUZZ` macro definition.
+Fuzz executables are built by both the `test` and `build` subcommands, but they are only run by `test` when `--fuzz` is enabled.
 
-A fuzz test is expected to not do actual fuzzing unless the `ZX_FUZZ` macro is defined.
+The code is expected to use the `ZX_FUZZ` macro definition to decide whether to do actual fuzzing. `--fuzz` also enables
+`-fsanitize-coverage=trace-pc-guard` on clang so the fuzz engine can access coverage information. The fuzz engine implementation is
+expected to hook into the clang sanitizer coverage as described in the [clang SanitizerCoverage documentation](https://clang.llvm.org/docs/SanitizerCoverage.html).
 
-Fuzz tests are expected to terminate within the time granted by `--fuzz-time`.
+Fuzz tests are expected to terminate within the time granted by `--fuzz-time`. The fuzz binary receives this limit in the
+`ZX_FUZZ_TIME` environment variable, in seconds.
 
-Using the `--fuzz` flag also enables the `-fsanitize-coverage=trace-pc-guard` on clang so that can be used to access the coverage for implementing fuzz engines.
-The fuzz engine implementation is expected to hook into the clang sanitizer coverage to get this information as described in the [clang SanitizerCoverage documentation](https://clang.llvm.org/docs/SanitizerCoverage.html).
-
-The fuzz tests also have access to `ZX_FUZZ_PATH` environment variable which will point to a folder that is unique for that test file (`.cc`) and is persisted across runs. So
-this folder can be used for saving crashing inputs or a fuzz corpus to be used on later runs.
+Fuzz tests also have access to the `ZX_FUZZ_PATH` environment variable which points to a folder that is unique for that fuzz target
+and is persisted across runs. This folder can be used for saving crashing inputs or a fuzz corpus to be used on later runs.
 
 *Warning:* `clean` subcommand deletes the fuzz folders.
 
-*Warning:* Successful fuzz test runs are cached like regular tests. This can be a bit weird if the fuzz test runtime is limited by wall-time.
-Then a normally failing and deterministic fuzz test might succeed if it can't reach the failure point before the time runs out. This is a tradeoff
-made so we have a convenient way of running all fuzz tests at once and still have caching for them.
+Fuzz test runs are never cached. Every `test` invocation with the `--fuzz` flag runs every fuzz target again.
 
 ## Binaries
 
@@ -247,7 +249,7 @@ the resulting object file is archived into the entry's static library. The build
 
 The `--emit-asm` flag can be used to generate annotated assembly output (`.s`) files in the build directory next to `.o` files.
 
-This flag makes the build system generate an `.s` file for each binary target, test target and library implementation (`.cc`) file.
+This flag makes the build system generate an `.s` file for each binary target, test target, fuzz target and library implementation (`.cc`) file.
 
 These files are intended to be helpful in debugging performance or code size issues or other issues that require assembly output inspection.
 
@@ -272,8 +274,8 @@ This profiling is essential for keeping the build times of the C++ project low. 
 
 ## Caching
 
-All build artifacts and successful test results are cached. The caching system is purely content-hash based so changing a file back to an old state won't cause recompilations if that file
-was already compiled in that state before.
+All build artifacts and successful regular test results are cached. Fuzz test runs are not cached. The caching system is purely content-hash based so changing a file back to an old state
+won't cause recompilations if that file was already compiled in that state before.
 
 Cache is stored in the build directory and is cleaned when `zxbs clean` command is run. It has a size limit so unused files will be removed over time.
 

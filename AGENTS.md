@@ -8,7 +8,7 @@ This file is for coding agents working in the `zxbs` repository. Read `README.md
 
 - Target `x86_64-linux` with clang.
 - Do not use libc, the standard library, headers, or external code.
-- Use a fixed source layout: entries containing `mod/`, `lib/`, `asm/`, `bin/`, `test/`, and an optional `deps` file.
+- Use a fixed source layout: entries containing `mod/`, `lib/`, `asm/`, `bin/`, `test/`, `fuzz/`, and an optional `deps` file.
 - Use `.cppm` for module interface files and `.cc` for regular source files.
 
 The build system itself is a normal Cargo project: Rust edition 2024, nightly pinned by `rust-toolchain.toml`, `panic = "abort"` in every profile (tests included, via `-Z panic-abort-tests` in `.cargo/config.toml`), very few dependencies, and no async runtime. The runtime dependencies are `nojson`, `xxhash-rust`, `crossbeam-channel`, `rand`, and `libc` (used to detach `copy_pool::CopyPool` worker threads' file descriptor tables with `close_range(CLOSE_RANGE_UNSHARE)`). Concurrency is implemented with `thread_pool::ThreadPool`, `JoinSet`, and `copy_pool::CopyPool`. The separate `fuzz/` crate uses `honggfuzz` (and its re-exported `arbitrary`).
@@ -95,9 +95,9 @@ The build system itself is a normal Cargo project: Rust edition 2024, nightly pi
 - `Task` paths are interned `Str` indices. Every entry in a task's `inputs` must be produced by another task; source files are read directly by `Command`s and are not graph inputs. `Build` panics if no task can start, if an output is produced twice, or if not all tasks finish.
 - All subprocess work for build tasks goes through `src/command.rs`; `scan`, `base_hash`, and `format` call their own tools directly. Subprocesses are spawned directly with `Command::output()`. There is deliberately no parent-death signal: losing a compiler/linker when `zxbs` is killed is harmless because every external tool writes to a random temporary path and only `zxbs` renames it into place, so a zombie can never publish an artifact. Add new build behavior as a `Command` variant with `print()`, `run()`, and `kind()` rather than calling subprocesses directly from `plan` or `build`.
 - Only the commands that run external tools (`CompileModule`, `CompileToObject`, `CompileAsmToObject`, `CompileToAssembly`, `ArchiveLib`, `LinkBinary`) spawn a tool that writes to a random temporary path before `zxbs` renames it into place. Build-system writes that could be interrupted are published the same way inside the worker: `CopyPool` jobs (cache artifact loads/stores and the scan cache write) and the cache state file write a `.tmp` file and rename it. Test stamps are the exception: they are written directly because the output directory is recreated on the next build.
-- Assembly output is a separate compiler invocation because clang cannot emit an object file and explicit assembly in one run. `--emit-asm` covers library, binary, and test `.cc` files; module object files are deliberately excluded. Plain `.s` files from an entry's `asm/` folder are compiled by `CompileAsmToObject` and archived with the entry's library objects.
+- Assembly output is a separate compiler invocation because clang cannot emit an object file and explicit assembly in one run. `--emit-asm` covers library, binary, test, and fuzz `.cc` files; module object files are deliberately excluded. Plain `.s` files from an entry's `asm/` folder are compiled by `CompileAsmToObject` and archived with the entry's library objects.
 - `ArchiveLib` intentionally accepts an empty input list. `LinkBinary` uses the library list returned by `collect_lib_path_list`, which must list dependencies *after* their dependents for static linking.
-- `RunTest` passes `ZX_FUZZ_PATH` and `ZX_PARENT_PID`, buffers output, logs failures to stderr, exits `zxbs` with the test's status code on failure, and writes a 16-byte stamp on success. `RunBinary` inherits stdio so long-running programs and benchmarks remain visible, and passes `ZX_PARENT_PID`.
+- `RunTest` passes `ZX_TEST=1` and `ZX_PARENT_PID`, buffers output, logs failures to stderr, exits `zxbs` with the test's status code on failure, and writes a 16-byte stamp on success. `RunFuzz` passes `ZX_FUZZ_PATH`, `ZX_FUZZ_TIME`, and `ZX_PARENT_PID`, buffers output, logs failures, exits with the fuzz target's status code on failure, and never writes a stamp or cache entry. `RunBinary` inherits stdio so long-running programs and benchmarks remain visible, and passes `ZX_PARENT_PID`.
 - Adding a `CommandKind` also requires updating the color mapping in `src/tracer.rs` and the expected colors in `tests/tracer.rs`.
 - `Tracer::print_json` builds JSON by hand; string fields must go through `write_json_string`, and `fuzz_tracer` verifies the result parses.
 
@@ -121,16 +121,16 @@ The build system itself is a normal Cargo project: Rust edition 2024, nightly pi
 
 The integration tests in `tests/end_to_end.rs` and `tests/plan.rs` compile C++ fixtures for real, and `tests/scan.rs` runs `clang-scan-deps` over them. Fixture code in `tests/make_folders/` must respect these rules:
 
-- Layout is `<src>/<entry>/mod/<entry>.cppm` (required root module) plus optional `lib/`, `asm/`, `bin/`, `test/` folders and a `deps` file.
+- Layout is `<src>/<entry>/mod/<entry>.cppm` (required root module) plus optional `lib/`, `asm/`, `bin/`, `test/`, `fuzz/` folders and a `deps` file.
 - Every `.cppm` must provide exactly one module interface: `<entry>` for the root module or `<entry>:<submodule>` otherwise. The root module must import every submodule of its entry.
 - `.cc` files may be ordinary translation units or module implementation units (`module <entry>;`), but must not provide a module interface.
 - `deps` is a newline-separated list of direct entry dependencies. Duplicates and self-dependencies are rejected.
 - A `.cc` file may import its own entry's root module and the root modules of direct dependencies. It may not import transitive dependencies or `B:submodule` from another entry.
 - A `.cppm` file may import sibling submodules with `import :name;` and the root modules of direct dependencies, but not its own entry's root module.
-- Targets are built with `--target=x86_64-linux-none`, `-nostdlib++`, `-nostdlib`, and `-nostdinc`. There are no standard headers and no macros except build-system/compiler definitions such as `ZX_DEV`, `ZX_DEBUG_INFO`, `ZX_FUZZ`, and `ZX_FUZZ_UNLIMITED`.
+- Targets are built with `--target=x86_64-linux-none`, `-nostdlib++`, `-nostdlib`, and `-nostdinc`. There are no standard headers and no macros except build-system/compiler definitions such as `ZX_DEV`, `ZX_DEBUG_INFO`, and `ZX_FUZZ`.
 - Programs must provide required runtime pieces themselves (`_start`, `memcpy`, `memcmp`, `strlen`, and similar as needed).
-- A test is successful when its executable exits with status `0`. Tests must be deterministic because successful runs are cached.
-- Fuzz tests are ordinary test `.cc` files gated by `ZX_FUZZ`. They must terminate within a bounded time unless `ZX_FUZZ_UNLIMITED` is defined. `ZX_FUZZ_PATH` points to a persistent per-test directory for corpora/crash inputs.
+- A test is successful when its executable exits with status `0`. Regular tests must be deterministic because successful runs are cached.
+- Fuzz tests are `.cc` files under an entry's `fuzz/` folder, gated by `ZX_FUZZ`. Fuzz binaries are always built but only run by the `test` subcommand with the `--fuzz` flag, always terminate using `ZX_FUZZ_TIME`, and are never cached. `ZX_FUZZ_PATH` points to a persistent per-fuzz-target directory for corpora/crash inputs.
 - Functions are not inlined across source files unless marked `inline`; headers and exported macros are not supported.
 
 ## CLI and configuration changes
@@ -142,7 +142,7 @@ The integration tests in `tests/end_to_end.rs` and `tests/plan.rs` compile C++ f
   2. Add the field to `Config`.
   3. If it affects compiler/linker output, put it in `cxxflags`/`ldflags` or explicitly hash it in `base_hash.rs`.
   4. Update `README.md` and the relevant tests.
-- `--fuzz-unlimited` is intentionally restrictive: it requires `--fuzz`, and `test` without a specific target is rejected because unlimited fuzz tests could starve other tests.
+- `--fuzz-time` requires `--fuzz`. It only controls the `ZX_FUZZ_TIME` environment variable for fuzz runs and does not affect compiler output, so it is not part of the base hash.
 - Compiler and linker flags are fixed in `src/config.rs`; there is no user config file. The README is the source of truth for the public flag list and defaults.
 
 ## Tests, formatting, and verification
