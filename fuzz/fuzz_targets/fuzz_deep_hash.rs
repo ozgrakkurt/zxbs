@@ -51,6 +51,7 @@ enum FileKind {
     Asm,
     Bin,
     Test,
+    Fuzz,
 }
 
 #[derive(Clone)]
@@ -73,6 +74,7 @@ struct EntrySpec {
     asms: Vec<String>,
     bins: Vec<String>,
     tests: Vec<String>,
+    fuzz_targets: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -128,6 +130,9 @@ fn make_spec(fuzz_input: &mut Unstructured) -> Option<Spec> {
         let num_tests = count(fuzz_input, 3);
         let tests: Vec<String> = (0..num_tests).map(|i| format!("t{}", i)).collect();
 
+        let num_fuzz_targets = count(fuzz_input, 3);
+        let fuzz_targets: Vec<String> = (0..num_fuzz_targets).map(|i| format!("f{}", i)).collect();
+
         for part in modules.iter() {
             let path = format!("/src/{}/mod/{}.cppm", name, part);
             let hash = mix_hashes(hash_bytes(path.as_bytes()), random_hash(fuzz_input)?);
@@ -178,6 +183,16 @@ fn make_spec(fuzz_input: &mut Unstructured) -> Option<Spec> {
                 hash,
             });
         }
+        for part in fuzz_targets.iter() {
+            let path = format!("/src/{}/fuzz/{}.cc", name, part);
+            let hash = mix_hashes(hash_bytes(path.as_bytes()), random_hash(fuzz_input)?);
+            files.push(FileSpec {
+                path,
+                kind: FileKind::Fuzz,
+                entry: entry_idx,
+                hash,
+            });
+        }
 
         entries.push(EntrySpec {
             name,
@@ -188,6 +203,7 @@ fn make_spec(fuzz_input: &mut Unstructured) -> Option<Spec> {
             asms,
             bins,
             tests,
+            fuzz_targets,
         });
     }
 
@@ -283,6 +299,17 @@ fn make_info(spec: &Spec, interner: &mut Interner) -> BuildInfo {
                 .collect()
         })
         .collect();
+    let fuzz: Vec<Vec<_>> = spec
+        .entries
+        .iter()
+        .map(|entry| {
+            entry
+                .fuzz_targets
+                .iter()
+                .map(|part| interner.insert(part))
+                .collect()
+        })
+        .collect();
 
     let mut basic_hash = HashMap::default();
     for file in spec.files.iter() {
@@ -299,7 +326,7 @@ fn make_info(spec: &Spec, interner: &mut Interner) -> BuildInfo {
         asm,
         bin,
         test,
-        fuzz: vec![Vec::new(); spec.entries.len()],
+        fuzz,
         deps,
         basic_hash,
     }
@@ -343,6 +370,15 @@ fn snapshot(hashes: &DeepHashes) -> Vec<Hash> {
         out.extend_from_slice(list);
     }
     for list in hashes.test_stamp.iter() {
+        out.extend_from_slice(list);
+    }
+    for list in hashes.fuzz_object.iter() {
+        out.extend_from_slice(list);
+    }
+    for list in hashes.fuzz_asm.iter() {
+        out.extend_from_slice(list);
+    }
+    for list in hashes.fuzz_exe.iter() {
         out.extend_from_slice(list);
     }
     out
@@ -424,6 +460,12 @@ fn main() {
                     assert_ne!(base.test_asm[entry], after.test_asm[entry]);
                     assert_ne!(base.test_exe[entry], after.test_exe[entry]);
                     assert_ne!(base.test_stamp[entry], after.test_stamp[entry]);
+                }
+                FileKind::Fuzz => {
+                    assert_eq!(base.entry_pcm[entry], after.entry_pcm[entry]);
+                    assert_ne!(base.fuzz_object[entry], after.fuzz_object[entry]);
+                    assert_ne!(base.fuzz_asm[entry], after.fuzz_asm[entry]);
+                    assert_ne!(base.fuzz_exe[entry], after.fuzz_exe[entry]);
                 }
             }
         });
