@@ -212,8 +212,7 @@ Fuzz targets are `.cc` files under the `fuzz` folder of an entry. They are compi
 
 Fuzz executables are built by the `test`, `build`, and `run` subcommands, but they are only run by the `test` subcommand with the `--fuzz` flag. Use `zxbs --fuzz test` to build and run all fuzz targets.
 
-The code is expected to use the `ZX_FUZZ` macro definition to decide whether to do actual fuzzing. `--fuzz` also enables
-clang's sanitizer coverage so the fuzz engine can access coverage information. It enables the `trace-pc-guard`, `trace-cmp`,
+`--fuzz` also enables clang's sanitizer coverage so the fuzz engine can access coverage information. It enables the `trace-pc-guard`, `trace-cmp`,
 `trace-div`, `indirect-calls` and `stack-depth` instrumentations:
 
 ```
