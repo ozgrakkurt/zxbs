@@ -18,7 +18,7 @@ fn str_member<'a, 'b>(value: nojson::RawJsonValue<'a, 'b>, name: &str) -> &'a st
     member(value, name).as_string_str().unwrap()
 }
 
-const KINDS: [CommandKind; 11] = [
+const KINDS: [CommandKind; 12] = [
     CommandKind::CompileModule,
     CommandKind::CompileToObject,
     CommandKind::CompileAsmToObject,
@@ -27,6 +27,7 @@ const KINDS: [CommandKind; 11] = [
     CommandKind::LinkBinary,
     CommandKind::RunBinary,
     CommandKind::RunTest,
+    CommandKind::RunFuzz,
     CommandKind::CacheLoad,
     CommandKind::CacheStore,
     CommandKind::TestCmd,

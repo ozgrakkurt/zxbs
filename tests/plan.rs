@@ -204,7 +204,7 @@ fn check_store_task(
     }
 }
 
-// Check a CompileToObject task for a lib/test/bin part.
+// Check a CompileToObject task for a lib/test/fuzz/bin part.
 fn check_obj_task(
     task: &Task,
     interner: &Interner,
@@ -276,7 +276,7 @@ fn check_asm_obj_task(
     }
 }
 
-// Check a CompileToAssembly task for a library, binary or test object file.
+// Check a CompileToAssembly task for a library, binary, test or fuzz object file.
 fn check_asm_task(
     task: &Task,
     interner: &Interner,
@@ -297,7 +297,7 @@ fn check_asm_task(
     }
 }
 
-// Check a LinkBinary task for a test/bin part.
+// Check a LinkBinary task for a test/fuzz/bin part.
 fn check_link_task(
     task: &Task,
     interner: &Interner,
@@ -1130,50 +1130,160 @@ fn test_fuzz_targets_run_only_with_fuzz() {
         copy_pool(),
     );
 
-    let run_fuzz: Vec<&Task> = tasks
-        .iter()
-        .filter(|t| matches!(t.command, Some(Command::RunFuzz(_))))
-        .collect();
-    assert_eq!(run_fuzz.len(), 1);
-    assert_eq!(interner.get(run_fuzz[0].entry_name), "base");
-
-    check_run_fuzz_task(
-        run_fuzz[0],
+    // Check every task of the entry in order. Passing `Some(cfg.fuzz_time)`
+    // makes `check_entry_tasks` also verify the fuzz run task, which is only
+    // planned when `--fuzz` is enabled and the subcommand is `test`.
+    let build_path = cfg.build_path.to_str().unwrap();
+    let fuzz_path = cfg.fuzz_path.to_str().unwrap();
+    let src_path = cfg.src_path.to_str().unwrap();
+    let cache_files_path = cfg.cache_path.to_str().unwrap();
+    let entry_tasks: Vec<&Task> = tasks.iter().filter(|t| t.entry_index == 0).collect();
+    let lib_paths = vec![format!("{}/entry/base/lib/libbase.a", build_path)];
+    let mut store_hashes: Vec<Hash> = Vec::new();
+    check_entry_tasks(
+        &entry_tasks,
         &interner,
-        cfg.build_path.to_str().unwrap(),
-        cfg.fuzz_path.to_str().unwrap(),
-        "base",
-        "fuzz_target",
-        cfg.fuzz_time,
+        &info,
+        0,
+        build_path,
+        fuzz_path,
+        src_path,
+        &lib_paths,
+        cache_files_path,
+        cfg.emit_asm,
+        Some(cfg.fuzz_time),
+        &mut store_hashes,
     );
 
-    // Tests run as usual alongside the fuzz targets.
-    let run_tests: Vec<&Task> = tasks
-        .iter()
-        .filter(|t| matches!(t.command, Some(Command::RunTest(_))))
-        .collect();
-    assert_eq!(run_tests.len(), 3);
+    // `--fuzz` only runs fuzz targets for the `test` subcommand, not for
+    // `build` or `run`.
+    for (name, subcommand) in [
+        ("build", Subcommand::Build),
+        (
+            "run",
+            Subcommand::RunBinary {
+                entry_name: "base".to_owned(),
+                bin_name: "memcpy_bench".to_owned(),
+                args: &[],
+            },
+        ),
+    ] {
+        let mut cache_state = cache::load(
+            Path::new(&format!("{}/cache-{}", folder.as_str(), name)),
+            &thread_pool,
+            ts,
+        );
+        let tasks = plan::plan(
+            cfg,
+            &subcommand,
+            &mut interner,
+            &info,
+            &mut cache_state,
+            0,
+            ts,
+            PARENT_PID,
+            copy_pool(),
+        );
+        assert!(
+            tasks
+                .iter()
+                .all(|task| !matches!(task.command, Some(Command::RunFuzz(_)))),
+            "`{}` must not run fuzz targets",
+            name,
+        );
+    }
+}
 
-    // The only fuzz cache stores are the object and executable. The run itself
-    // is not cached and produces no stamp.
-    let fuzz_stores: Vec<&Task> = tasks
-        .iter()
-        .filter(|t| {
-            matches!(
-                &t.command,
-                Some(Command::CacheStore(cs))
-                    if cs.file_path.contains("/entry/base/fuzz/")
-            )
-        })
-        .collect();
-    assert_eq!(fuzz_stores.len(), 2);
-    assert!(fuzz_stores.iter().all(|task| {
-        let path = match &task.command {
-            Some(Command::CacheStore(cs)) => cs.file_path,
-            _ => unreachable!(),
-        };
-        !path.contains("@stamp@")
-    }));
+// Fuzz target runs are never cached, so a warm cache still runs them. Tests,
+// on the other hand, are restored from their cached stamps and are not run
+// again, just like in a build without `--fuzz`.
+#[test]
+fn test_fuzz_runs_with_a_warm_cache() {
+    let folder = TempDir::new();
+    let cfg = make_config_with_extra_flags(folder.as_str(), &[("--fuzz", None)]);
+    make_baselib(Path::new(cfg.src_path));
+
+    let thread_pool = ThreadPool::new(8);
+    let ts = timestamp();
+    let mut interner = Interner::new();
+    let mut cache_state = cache::load(cfg.cache_path, &thread_pool, ts);
+    let info = scan::scan(
+        cfg,
+        &mut interner,
+        &thread_pool,
+        copy_pool(),
+        0,
+        &mut cache_state,
+        ts,
+    );
+    let cold_tasks = plan::plan(
+        cfg,
+        &Subcommand::Test,
+        &mut interner,
+        &info,
+        &mut cache_state,
+        0,
+        ts,
+        PARENT_PID,
+        copy_pool(),
+    );
+
+    // Cache every artifact produced by a cold plan.
+    let mut stored: Vec<&'static str> = Vec::new();
+    for task in cold_tasks.iter() {
+        if let Some(Command::CacheStore(cs)) = &task.command {
+            store_in_cache(cfg.cache_path, cs.file_path, cs.deep_hash);
+            stored.push(cs.file_path);
+        }
+    }
+    assert!(!stored.is_empty());
+
+    let build_path = cfg.build_path.to_str().unwrap();
+    let fuzz_obj = format!("{}/entry/base/fuzz/fuzz_target.o", build_path);
+    let fuzz_exe = format!("{}/entry/base/fuzz/fuzz_target", build_path);
+    assert!(stored.contains(&fuzz_obj.as_str()));
+    assert!(stored.contains(&fuzz_exe.as_str()));
+
+    let mut warm_state = cache::load(cfg.cache_path, &thread_pool, ts);
+    let warm_tasks = plan::plan(
+        cfg,
+        &Subcommand::Test,
+        &mut interner,
+        &info,
+        &mut warm_state,
+        0,
+        ts,
+        PARENT_PID,
+        copy_pool(),
+    );
+
+    let mut fuzz_loads: Vec<&'static str> = Vec::new();
+    let mut num_run_fuzz = 0;
+    for task in warm_tasks.iter() {
+        match &task.command {
+            Some(Command::CacheLoad(cl)) => {
+                if cl.output_path.contains("/entry/base/fuzz/") {
+                    fuzz_loads.push(cl.output_path);
+                }
+            }
+            Some(Command::RunFuzz(_)) => num_run_fuzz += 1,
+            Some(Command::RunTest(_)) => {
+                panic!("a cached test stamp must prevent the test from running again")
+            }
+            _ => panic!(
+                "expected only cache loads and the fuzz run on a warm cache, got: {}",
+                task.command.as_ref().unwrap().print(),
+            ),
+        }
+    }
+
+    // The fuzz object and executable come from the cache, but the run is
+    // planned again because fuzz runs are never cached.
+    assert_eq!(num_run_fuzz, 1);
+    fuzz_loads.sort_unstable();
+    let mut expected = vec![fuzz_obj.as_str(), fuzz_exe.as_str()];
+    expected.sort_unstable();
+    assert_eq!(fuzz_loads, expected);
 }
 
 // Every fuzz target gets a persistent fuzz directory. Repeated directory setup
@@ -1214,7 +1324,7 @@ fn test_fuzz_directories_are_persisted_across_setups() {
 }
 
 // `--emit-asm` adds an annotated assembly artifact next to every library, binary
-// and test object file. Each one is a compile + cache store on a cold cache
+// test and fuzz object file. Each one is a compile + cache store on a cold cache
 // and a single cache load on a warm cache.
 #[test]
 fn test_asm() {
@@ -1937,7 +2047,7 @@ fn test_partial_cache_pcm_dependencies() {
 
 // The object file itself is self-contained at link time, but the compile that
 // regenerates it is not: it needs the PCMs it imports. This test keeps every
-// PCM cached and only removes the lib/bin/test object files. That forces the
+// PCM cached and only removes the lib/bin/test/fuzz object files. That forces the
 // object compilations to run again, which exposes the same missing PCM
 // dependency edge as `test_partial_cache_pcm_dependencies`: a cached PCM that
 // is an input to the object compile is not ordered before that compile unless
@@ -1992,7 +2102,7 @@ fn test_partial_cache_object_dependencies() {
     };
 
     // Keep all PCMs, module objects, archives, executables and stamps. Remove
-    // only the lib/bin/test object files.
+    // only the lib/bin/test/fuzz object files.
     let myapp_bin_obj = format!("{}/entry/myapp/bin/myapp.o", build_path);
     let base_pcm = format!("{}/mod/base.pcm", build_path);
     let io_pcm = format!("{}/mod/io.pcm", build_path);

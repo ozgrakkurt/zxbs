@@ -282,9 +282,9 @@ fn test_fuzz_instrumentation() {
     assert!(!cfg.build_path.join("entry/base/fuzz/@stamp@").exists());
 }
 
-// With `--emit-asm` every library, binary and test object file gets an annotated
-// assembly file next to it. Those files are restored from the cache just like
-// the object files.
+// With `--emit-asm` every library, binary, test and fuzz object file gets an
+// annotated assembly file next to it. Those files are restored from the cache
+// just like the object files.
 #[test]
 fn test_asm_output() {
     let folder = TempDir::new();

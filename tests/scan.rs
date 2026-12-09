@@ -239,6 +239,8 @@ fn check_iolib_info(info: &BuildInfo, interner: &mut Interner) {
         assert!(info.test[i].contains(&interner.insert(name)));
     }
 
+    assert!(info.fuzz[i].is_empty());
+
     assert_eq!(info.deps[i], &[interner.insert("base")]);
 }
 
@@ -273,6 +275,7 @@ fn check_myapp_info(info: &BuildInfo, interner: &mut Interner) {
     }
 
     assert!(info.test[i].is_empty());
+    assert!(info.fuzz[i].is_empty());
 
     for name in ["base", "io"] {
         assert!(info.deps[i].contains(&interner.insert(name)));
@@ -612,7 +615,7 @@ fn test_optional_folders_and_deps() {
         std::fs::create_dir_all(&mod_path).unwrap();
         std::fs::write(mod_path.join("leaf.cppm"), "export module leaf;\n").unwrap();
 
-        // An entry with a deps file but no lib, bin or test folder.
+        // An entry with a deps file but no lib, bin, test or fuzz folder.
         let mod_path = src.join("app").join("mod");
         std::fs::create_dir_all(&mod_path).unwrap();
         std::fs::write(
@@ -651,6 +654,10 @@ fn test_optional_folders_and_deps() {
             "import parts;\nint main(void) { return 0; }\n",
         )
         .unwrap();
+
+        let fuzz_path = entry_path.join("fuzz");
+        std::fs::create_dir_all(&fuzz_path).unwrap();
+        std::fs::write(fuzz_path.join("probe.cc"), "import parts;\n").unwrap();
     });
 
     assert_eq!(info.map.len(), 4);
@@ -660,6 +667,7 @@ fn test_optional_folders_and_deps() {
     check_part_list(&info.lib[solo], &mut interner, &[]);
     check_part_list(&info.bin[solo], &mut interner, &[]);
     check_part_list(&info.test[solo], &mut interner, &[]);
+    check_part_list(&info.fuzz[solo], &mut interner, &[]);
     check_deps(&info, &mut interner, solo, &[]);
 
     let leaf = entry_index(&info, &mut interner, "leaf");
@@ -671,6 +679,7 @@ fn test_optional_folders_and_deps() {
     check_part_list(&info.lib[app], &mut interner, &[]);
     check_part_list(&info.bin[app], &mut interner, &[]);
     check_part_list(&info.test[app], &mut interner, &[]);
+    check_part_list(&info.fuzz[app], &mut interner, &[]);
     check_deps(&info, &mut interner, app, &["leaf"]);
 
     let parts = entry_index(&info, &mut interner, "parts");
@@ -679,10 +688,11 @@ fn test_optional_folders_and_deps() {
     check_part_list(&info.asm[parts], &mut interner, &["start"]);
     check_part_list(&info.bin[parts], &mut interner, &["tool"]);
     check_part_list(&info.test[parts], &mut interner, &["check"]);
+    check_part_list(&info.fuzz[parts], &mut interner, &["probe"]);
     check_deps(&info, &mut interner, parts, &[]);
 
-    // solo(1) + leaf(1) + app(1) + parts(5)
-    check_all_basic_hashes(&info, &interner, tree.cfg.src_path.to_str().unwrap(), 8);
+    // solo(1) + leaf(1) + app(1) + parts(6)
+    check_all_basic_hashes(&info, &interner, tree.cfg.src_path.to_str().unwrap(), 9);
 }
 
 fn make_entry_graph(interner: &mut Interner, names: &[&str]) -> (Vec<Str>, HashMap<Str, u32>) {

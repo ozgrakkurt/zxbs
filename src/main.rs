@@ -14,7 +14,7 @@ fn make_duration(start: &Instant) -> u64 {
 }
 
 fn run() {
-    // Passed to tests and binaries as ZX_PARENT_PID.
+    // Passed to tests, fuzz targets and binaries as ZX_PARENT_PID.
     let parent_pid = std::process::id();
 
     // Parse the command line arguments to construct the config and the subcommand.

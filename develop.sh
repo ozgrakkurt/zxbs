@@ -32,6 +32,57 @@ done
 
 (
     cd fuzz
+
+    # `cargo hfuzz run <target>` runs `cargo build --bin <target>` before
+    # executing the fuzzer, and Cargo serializes builds that share a target
+    # directory with a lock. Building every target in one invocation keeps that
+    # compilation parallel and lets the fuzzers start together.
+    cargo hfuzz build
+
     export HFUZZ_RUN_ARGS="-n 1 --run_time ${FUZZ_TIME} --exit_upon_crash --exit_code_upon_crash 1"
-    printf '%s\n' "${fuzz_targets[@]}" | parallel -j0 cargo hfuzz run {}
+
+    # `cargo hfuzz run` would still rebuild each target under the Cargo lock,
+    # staggering their start. Invoke the honggfuzz driver directly with the same
+    # arguments `cargo hfuzz run` uses after building.
+    hfuzz_target="${CARGO_TARGET_DIR:-hfuzz_target}"
+    host_triple="$(rustc -v -V | sed -n 's/^host: //p')"
+    if [[ -z "${host_triple}" ]]; then
+        echo "Failed to determine the host target triple from rustc -v -V" >&2
+        exit 1
+    fi
+    export hfuzz_target host_triple
+
+    # Parallel runs commands through a shell, so a `bash -c` script kept in a
+    # shell variable would lose its quoting. Use an exported function instead.
+    # Honggfuzz logs every mutation, so its output goes to a per-target log file
+    # and is only printed when the target fails.
+    run_fuzz_target() {
+        local target="$1"
+        local workspace="${HFUZZ_WORKSPACE:-hfuzz_workspace}/${target}"
+        local input="${HFUZZ_INPUT:-${workspace}/input}"
+        local log="${workspace}/honggfuzz.log"
+        mkdir -p "${input}"
+
+        if ! ASAN_OPTIONS="detect_odr_violation=0:${ASAN_OPTIONS:-}" \
+             TSAN_OPTIONS="report_signal_unsafe=0:${TSAN_OPTIONS:-}" \
+                "${hfuzz_target}/honggfuzz" \
+                    -W "${workspace}" \
+                    -f "${input}" \
+                    -P \
+                    ${HFUZZ_RUN_ARGS} \
+                    -- "${hfuzz_target}/${host_triple}/release/${target}" \
+                    >"${log}" 2>&1; then
+            echo "Fuzzing '${target}' failed. Output: ${log}" >&2
+            tail -n 100 "${log}" >&2 || true
+            return 1
+        fi
+    }
+    export -f run_fuzz_target
+
+    printf '%s\n' "${fuzz_targets[@]}" | parallel -j0 run_fuzz_target {}
+
+    printf 'Ran these fuzz targets for %s seconds each:\n' "${FUZZ_TIME}"
+    for target in "${fuzz_targets[@]}"; do
+        printf -- '- %s\n' "${target}"
+    done
 )
