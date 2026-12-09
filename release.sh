@@ -9,10 +9,10 @@
 # backtrace/symbolization code while keeping panic messages.
 #
 # The repository pins nightly in rust-toolchain.toml. This additionally
-# requires the rust-src, rustfmt and clippy components plus the musl target.
-# rustfmt and clippy are needed because develop.sh formats and lints the fuzz
-# crate:
-#   rustup component add rust-src rustfmt clippy --toolchain nightly
+# requires the rust-src component and the musl target. rustfmt and clippy come
+# with rustup's default profile; they are still checked below because
+# develop.sh formats and lints the fuzz crate with them.
+#   rustup component add rust-src --toolchain nightly
 #   rustup target add x86_64-unknown-linux-musl --toolchain nightly
 #
 # Before building, this runs develop.sh, including the fuzz targets. The fuzz

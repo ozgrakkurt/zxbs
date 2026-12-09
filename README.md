@@ -38,10 +38,10 @@ These requirements can be installed by doing something like this on most linux d
 sudo pacman -S clang llvm lld
 ```
 
-Building requires [rustup](https://rust-lang.org/learn/get-started/). The toolchain is pinned to nightly in `rust-toolchain.toml`, which rustup installs automatically. Nightly is required because tests are built with `panic = "abort"` (via `-Z panic-abort-tests` in `.cargo/config.toml`) and `release.sh` rebuilds `std`. `release.sh` also needs the `rust-src`, `rustfmt`, and `clippy` components and the musl target:
+Building requires [rustup](https://rust-lang.org/learn/get-started/). The toolchain is pinned to nightly in `rust-toolchain.toml`, which rustup installs automatically. Nightly is required because tests are built with `panic = "abort"` (via `-Z panic-abort-tests` in `.cargo/config.toml`) and `release.sh` rebuilds `std`. `release.sh` additionally needs the `rust-src` component and the musl target:
 
 ```bash
-rustup component add rust-src rustfmt clippy --toolchain nightly
+rustup component add rust-src --toolchain nightly
 rustup target add x86_64-unknown-linux-musl --toolchain nightly
 ./release.sh
 ```
