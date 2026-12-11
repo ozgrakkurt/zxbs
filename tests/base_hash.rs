@@ -97,22 +97,6 @@ fn test_base_hash_covers_tool_names() {
     );
 }
 
-// `--fuzz-engine` adds a compiler define, so it changes the compiled output and
-// must invalidate cached artifacts.
-#[test]
-fn test_base_hash_covers_the_fuzz_engine() {
-    let _guard = cwd_lock();
-    let thread_pool = ThreadPool::new(2);
-
-    let cfg_a = Config::parse_config(flags(&[("--fuzz-engine", Some("engine-a"))]));
-    let cfg_b = Config::parse_config(flags(&[("--fuzz-engine", Some("engine-b"))]));
-
-    assert_ne!(
-        calculate_base_hash(&cfg_a, &thread_pool),
-        calculate_base_hash(&cfg_b, &thread_pool),
-    );
-}
-
 // Debug info embeds the compilation directory, so the same absolute source and
 // build paths compiled from different working directories are not
 // interchangeable.

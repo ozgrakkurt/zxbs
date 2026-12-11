@@ -54,7 +54,6 @@ fn test_default_flag_values() {
     assert!(!has_flag(cfg.cxxflags, FUZZ_STACK_DEPTH_CALLBACK_MIN));
     assert!(!cfg.fuzz);
     assert_eq!(cfg.fuzz_time, 2);
-    assert_eq!(cfg.fuzz_engine, None);
     assert!(!cfg.emit_asm);
 
     // Unwinding via eh_frame is never used, regardless of debug info.
@@ -192,29 +191,6 @@ fn test_fuzz_flags() {
     assert!(has_flag(cfg.asmflags, "-DZX_FUZZ"));
     assert!(!has_flag(cfg.asmflags, FUZZ_COVERAGE_FLAGS));
     assert!(!has_flag(cfg.asmflags, FUZZ_STACK_DEPTH_CALLBACK_MIN));
-}
-
-#[test]
-fn test_fuzz_engine_flag() {
-    let cfg = Config::parse_config(HashMap::default());
-    assert_eq!(cfg.fuzz_engine, None);
-    assert!(
-        !cfg.cxxflags
-            .iter()
-            .any(|flag| flag.starts_with("-DZX_FUZZ_ENGINE="))
-    );
-
-    let cfg = Config::parse_config(flags(&[("--fuzz-engine", Some("honggfuzz"))]));
-    assert_eq!(cfg.fuzz_engine, Some("honggfuzz"));
-    assert!(has_flag(cfg.cxxflags, "-DZX_FUZZ_ENGINE=honggfuzz"));
-    // The define is only for c++ code, not assembly sources.
-    assert!(!has_flag(cfg.asmflags, "-DZX_FUZZ_ENGINE=honggfuzz"));
-}
-
-#[test]
-#[should_panic(expected = "Expected a value for flag `--fuzz-engine`")]
-fn test_fuzz_engine_flag_without_a_value_is_rejected() {
-    Config::parse_config(flags(&[("--fuzz-engine", None)]));
 }
 
 #[test]
@@ -437,18 +413,5 @@ fn test_parse_cli_args_with_fuzz_time() {
 
     assert_eq!(cfg.fuzz_time, 7);
     assert!(cfg.cxxflags.contains(&"-DZX_FUZZ"));
-    assert_eq!(sc, Subcommand::Test);
-}
-
-#[test]
-fn test_parse_cli_args_with_fuzz_engine() {
-    let (cfg, sc) = Config::parse_cli_args(
-        &mut ["--fuzz", "--fuzz-engine=libfuzzer", "test"]
-            .map(str::to_owned)
-            .into_iter(),
-    );
-
-    assert_eq!(cfg.fuzz_engine, Some("libfuzzer"));
-    assert!(cfg.cxxflags.contains(&"-DZX_FUZZ_ENGINE=libfuzzer"));
     assert_eq!(sc, Subcommand::Test);
 }

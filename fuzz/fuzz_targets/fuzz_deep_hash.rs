@@ -28,7 +28,6 @@ fn config() -> &'static Config {
         time_trace: false,
         fuzz: false,
         fuzz_time: 2,
-        fuzz_engine: None,
         emit_asm: false,
     })
 }

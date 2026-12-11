@@ -44,9 +44,6 @@ pub struct Config {
     /// Time hint in seconds passed to fuzz targets as `ZX_FUZZ_TIME`. `zxbs`
     /// does not enforce it.
     pub fuzz_time: u64,
-    /// Fuzz engine name passed to the c++ code as `-DZX_FUZZ_ENGINE=<name>`.
-    /// No define is passed when `None`.
-    pub fuzz_engine: Option<&'static str>,
     /// Emit annotated assembly (`.s`) next to library, binary, test and fuzz
     /// object files. Module object files are not included.
     pub emit_asm: bool,
@@ -102,17 +99,6 @@ fn parse_str_arg(
     }
 }
 
-fn parse_opt_str_arg(
-    args: &mut HashMap<String, Option<String>>,
-    name: &str,
-) -> Option<&'static str> {
-    match args.remove(name) {
-        Some(None) => panic!("Expected a value for flag `{}`", name),
-        Some(Some(v)) => Some(v.leak()),
-        None => None,
-    }
-}
-
 fn parse_u64_arg(args: &mut HashMap<String, Option<String>>, name: &str, default: u64) -> u64 {
     match args.remove(name) {
         Some(v) => match v {
@@ -141,7 +127,6 @@ struct FlagCfg {
     dev_mode: bool,
     debug_info: bool,
     fuzz: bool,
-    fuzz_engine: Option<&'static str>,
     build_path: &'static Path,
 }
 
@@ -247,10 +232,6 @@ fn make_cxxflags(cfg: &FlagCfg) -> Vec<&'static str> {
             "-fsanitize-coverage=trace-pc-guard,trace-cmp,trace-div,indirect-calls,stack-depth",
         );
         cxxflags.push("-fsanitize-coverage-stack-depth-callback-min=16");
-    }
-
-    if let Some(fuzz_engine) = cfg.fuzz_engine {
-        cxxflags.push(format!("-DZX_FUZZ_ENGINE={}", fuzz_engine).leak());
     }
 
     cxxflags
@@ -434,7 +415,6 @@ impl Config {
         if fuzz_time_set && !fuzz {
             panic!("Using --fuzz-time without --fuzz doesn't make sense.");
         }
-        let fuzz_engine = parse_opt_str_arg(&mut flags, "--fuzz-engine");
         let src_dir = parse_str_arg(&mut flags, "--src-dir", "src");
         let build_dir = parse_str_arg(&mut flags, "--build-dir", "build");
         let time_trace = parse_bool_arg(&mut flags, "time-trace", false);
@@ -462,7 +442,6 @@ impl Config {
             dev_mode,
             debug_info,
             fuzz,
-            fuzz_engine,
             build_path,
         };
         let cxxflags = make_cxxflags(&flag_cfg).leak();
@@ -486,7 +465,6 @@ impl Config {
             time_trace,
             fuzz,
             fuzz_time,
-            fuzz_engine,
             emit_asm,
         }
     }

@@ -86,7 +86,6 @@ Available flags are:
 - `--[no-]debug-info`. Enables or disables debug info generation via c++ compiler flags like `-g`. Defaults to enabled. This also toggles frame pointer omittance and the `-DZX_DEBUG_INFO` macro.
 - `--[no-]fuzz`. Enables or disables compiler instrumentation for fuzzing and the `-DZX_FUZZ` define passed into the c++ code. `test` subcommand also runs the fuzz targets if this flag is enabled. Defaults to disabled.
 - `--fuzz-time=<seconds>`. Time hint in seconds passed to each fuzz target as `ZX_FUZZ_TIME`. `zxbs` does not enforce it. Requires `--fuzz`. Defaults to `2`.
-- `--fuzz-engine=<engine_name>`. Defines `ZX_FUZZ_ENGINE` to `<engine_name>` in the c++ code via `-DZX_FUZZ_ENGINE=<engine_name>`. No define is passed by default.
 - `--src-dir=<path>`. Path to the source directory. Defaults to `src`.
 - `--build-dir=<path>`. Path to build output directory. Defaults to `build`.
 - `--[no-]time-trace`. Enables or disables the build time profiling. Disabled by default.
@@ -214,8 +213,6 @@ If a test fails, the build system will log the `STDERR` of the test executable i
 Fuzz targets are `.cc` files under the `fuzz` folder of an entry. They are compiled and linked into fuzz executables.
 
 Fuzz executables are built by the `test`, `build`, and `run` subcommands, but they are only run by the `test` subcommand with the `--fuzz` flag. Use `zxbs --fuzz test` to build and run all fuzz targets.
-
-Use `--fuzz-engine=<engine_name>` to pass the engine name to the code as the `-DZX_FUZZ_ENGINE=<engine_name>` define.
 
 `--fuzz` also enables clang's sanitizer coverage so the fuzz engine can access coverage information. It enables the `trace-pc-guard`, `trace-cmp`,
 `trace-div`, `indirect-calls` and `stack-depth` instrumentations:
