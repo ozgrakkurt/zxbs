@@ -38,8 +38,8 @@ pub struct Config {
     pub src_path: &'static Path,
     pub cache_path: &'static Path,
     pub time_trace: bool,
-    /// Whether compiler fuzz instrumentation and `-DZX_FUZZ` are enabled, and
-    /// whether fuzz targets are run by the `test` subcommand.
+    /// Whether compiler fuzz instrumentation is enabled, and whether fuzz
+    /// targets are run by the `test` subcommand.
     pub fuzz: bool,
     /// Time hint in seconds passed to fuzz targets as `ZX_FUZZ_SECS`. `zxbs`
     /// does not enforce it.
@@ -227,7 +227,6 @@ fn make_cxxflags(cfg: &FlagCfg) -> Vec<&'static str> {
     }
 
     if cfg.fuzz {
-        cxxflags.push("-DZX_FUZZ");
         cxxflags.push(
             "-fsanitize-coverage=trace-pc-guard,trace-cmp,trace-div,indirect-calls,stack-depth",
         );
@@ -260,10 +259,6 @@ fn make_asmflags(cfg: &FlagCfg) -> Vec<&'static str> {
 
     if cfg.dev_mode {
         asmflags.push("-DZX_DEV");
-    }
-
-    if cfg.fuzz {
-        asmflags.push("-DZX_FUZZ");
     }
 
     asmflags

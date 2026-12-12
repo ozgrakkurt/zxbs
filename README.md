@@ -84,7 +84,7 @@ Available flags are:
 - `--opt-level=<level>`. This is directly passed to the c++ compiler via the `-O` flag. Defaults to `0`.
 - `--[no-]dev-mode`. Enables or disables the `-DZX_DEV` definition passed into the c++ code. Defaults to enabled. Intended to toggle extra assertions and safeguards.
 - `--[no-]debug-info`. Enables or disables debug info generation via c++ compiler flags like `-g`. Defaults to enabled. This also toggles frame pointer omittance and the `-DZX_DEBUG_INFO` macro.
-- `--[no-]fuzz`. Enables or disables compiler instrumentation for fuzzing and the `-DZX_FUZZ` define passed into the c++ code. `test` subcommand also runs the fuzz targets if this flag is enabled. Defaults to disabled.
+- `--[no-]fuzz`. Enables or disables compiler instrumentation for fuzzing. `test` subcommand also runs the fuzz targets if this flag is enabled. Defaults to disabled.
 - `--fuzz-secs=<seconds>`. Time hint in seconds passed to each fuzz target as `ZX_FUZZ_SECS`. `zxbs` does not enforce it. Requires `--fuzz`. Defaults to `2`.
 - `--src-dir=<path>`. Path to the source directory. Defaults to `src`.
 - `--build-dir=<path>`. Path to build output directory. Defaults to `build`.
@@ -232,6 +232,8 @@ described in the [clang SanitizerCoverage documentation](https://clang.llvm.org/
 Fuzz targets receive a time hint through the `ZX_FUZZ_SECS` environment variable, in seconds. The fuzz engine is expected
 to stop near that time so a `test` run takes roughly the configured duration, but `zxbs` does not enforce or check the limit.
 
+Fuzz targets run with the `ZX_FUZZ=1` environment variable set to mark the run as a fuzz run.
+
 Fuzz targets also have access to the `ZX_FUZZ_PATH` environment variable which points to a folder that is unique for that fuzz target
 and is persisted across runs. This folder can be used for saving crashing inputs or a fuzz corpus to be used on later runs.
 
@@ -257,8 +259,8 @@ a `memmove` implementation.
 ## Assembly Sources
 
 An entry may have an `asm` folder containing `.s` files. Each file is compiled with the configured `--cxx` driver using assembly-specific flags and
-the resulting object file is archived into the entry's static library. The build system definitions (`ZX_DEV`, `ZX_DEBUG_INFO` and
-`ZX_FUZZ`) are passed to assembly compilation too.
+the resulting object file is archived into the entry's static library. The build system definitions (`ZX_DEV` and
+`ZX_DEBUG_INFO`) are passed to assembly compilation too.
 
 ## Assembly Output
 

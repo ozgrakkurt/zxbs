@@ -49,7 +49,6 @@ fn test_default_flag_values() {
 
     assert!(has_flag(cfg.cxxflags, "-DZX_DEV"));
     assert!(has_flag(cfg.cxxflags, "-g1"));
-    assert!(!has_flag(cfg.cxxflags, "-DZX_FUZZ"));
     assert!(!has_flag(cfg.cxxflags, FUZZ_COVERAGE_FLAGS));
     assert!(!has_flag(cfg.cxxflags, FUZZ_STACK_DEPTH_CALLBACK_MIN));
     assert!(!cfg.fuzz);
@@ -78,7 +77,6 @@ fn test_default_flag_values() {
     assert!(has_flag(cfg.asmflags, "-g1"));
     assert!(has_flag(cfg.asmflags, "-DZX_DEV"));
     assert!(has_flag(cfg.asmflags, "-DZX_DEBUG_INFO"));
-    assert!(!has_flag(cfg.asmflags, "-DZX_FUZZ"));
     assert!(!has_flag(cfg.asmflags, "-std=c++23"));
 
     // These are compile-time features. They must stay in `cxxflags` even though
@@ -185,10 +183,8 @@ fn test_opt_level_is_used_for_compiling() {
 fn test_fuzz_flags() {
     let cfg = Config::parse_config(flags(&[("--fuzz", None)]));
     assert!(cfg.fuzz);
-    assert!(has_flag(cfg.cxxflags, "-DZX_FUZZ"));
     assert!(has_flag(cfg.cxxflags, FUZZ_COVERAGE_FLAGS));
     assert!(has_flag(cfg.cxxflags, FUZZ_STACK_DEPTH_CALLBACK_MIN));
-    assert!(has_flag(cfg.asmflags, "-DZX_FUZZ"));
     assert!(!has_flag(cfg.asmflags, FUZZ_COVERAGE_FLAGS));
     assert!(!has_flag(cfg.asmflags, FUZZ_STACK_DEPTH_CALLBACK_MIN));
 }
@@ -397,7 +393,6 @@ fn test_parse_cli_args() {
     );
 
     assert_eq!(sc, Subcommand::Build);
-    assert!(cfg.cxxflags.contains(&"-DZX_FUZZ"));
     assert!(cfg.cxxflags.contains(&"-O2"));
 }
 
@@ -412,6 +407,5 @@ fn test_parse_cli_args_with_fuzz_secs() {
     );
 
     assert_eq!(cfg.fuzz_secs, 7);
-    assert!(cfg.cxxflags.contains(&"-DZX_FUZZ"));
     assert_eq!(sc, Subcommand::Test);
 }

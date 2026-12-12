@@ -60,12 +60,12 @@ and the expected extension (`.cc`, `.cppm`, `.s`).
   tests are cached. Print nothing unless a test failure needs the output.
 - Functions are not inlined across source files unless marked `inline`.
 - A test receives `ZX_TEST=1` and `ZX_PARENT_PID`; a fuzz target receives
-  `ZX_FUZZ_PATH`, `ZX_FUZZ_SECS`, and `ZX_PARENT_PID`. Do not rely on a
+  `ZX_FUZZ=1`, `ZX_FUZZ_PATH`, `ZX_FUZZ_SECS`, and `ZX_PARENT_PID`. Do not rely on a
   particular parent process behavior beyond those variables.
 
 ## Fuzz fixtures
 
-`--fuzz` adds `-DZX_FUZZ` and clang sanitizer coverage to **every** C++ file:
+`--fuzz` adds clang sanitizer coverage to **every** C++ file:
 `trace-pc-guard`, `trace-cmp`, `trace-div`, `indirect-calls`, and
 `stack-depth`. There is no compiler runtime, so the linked program must define
 the matching callbacks. `make_baselib` defines all of them, including
