@@ -24,7 +24,7 @@ the flag affects output.
    `ldflags` (hashed automatically) or add it explicitly to
    `base_hash::hash_flags()`. If it only affects planning, test execution, or
    profiling, it usually must **not** enter the base hash.
-4. Reject nonsensical combinations in `parse_config` (see `--fuzz-time` without
+4. Reject nonsensical combinations in `parse_config` (see `--fuzz-secs` without
    `--fuzz`) and keep duplicate/unknown flags panicking.
 5. Document it in the README flag list and its default.
 6. Add cases to `tests/config.rs`: default, positive, negative, missing value,

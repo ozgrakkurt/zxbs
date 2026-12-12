@@ -1189,7 +1189,7 @@ fn plan_fuzz_build(
                     path: exe_path,
                     parent_pid,
                     fuzz_path,
-                    fuzz_time: config.fuzz_time,
+                    fuzz_secs: config.fuzz_secs,
                 })),
                 entry_index,
             });

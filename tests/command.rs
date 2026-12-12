@@ -121,7 +121,7 @@ fn make_commands() -> Vec<(Command, CommandKind, &'static str)> {
                 path: "fuzz_bin",
                 parent_pid: 1234,
                 fuzz_path: "fuzz",
-                fuzz_time: 2,
+                fuzz_secs: 2,
             }),
             CommandKind::RunFuzz,
             "RUN_FUZZ fuzz_bin",
@@ -172,15 +172,15 @@ fn test_run_test_sets_env() {
     let folder = TempDir::new();
     let script = folder.join("write-env.sh");
     let test_output = folder.join("test-env.txt");
-    let fuzz_time_output = folder.join("fuzz-time.txt");
+    let fuzz_secs_output = folder.join("fuzz-secs.txt");
     let parent_output = folder.join("parent-pid.txt");
 
     std::fs::write(
         &script,
         format!(
-            "#!/bin/sh\nprintf '%s' \"$ZX_TEST\" > '{}'\nprintf '%s' \"$ZX_FUZZ_TIME\" > '{}'\nprintf '%s' \"$ZX_PARENT_PID\" > '{}'\n",
+            "#!/bin/sh\nprintf '%s' \"$ZX_TEST\" > '{}'\nprintf '%s' \"$ZX_FUZZ_SECS\" > '{}'\nprintf '%s' \"$ZX_PARENT_PID\" > '{}'\n",
             test_output.display(),
-            fuzz_time_output.display(),
+            fuzz_secs_output.display(),
             parent_output.display(),
         ),
     )
@@ -204,7 +204,7 @@ fn test_run_test_sets_env() {
     .run();
 
     assert_eq!(std::fs::read_to_string(&test_output).unwrap(), "1");
-    assert_eq!(std::fs::read_to_string(&fuzz_time_output).unwrap(), "");
+    assert_eq!(std::fs::read_to_string(&fuzz_secs_output).unwrap(), "");
     assert_eq!(
         std::fs::read_to_string(&parent_output).unwrap(),
         parent_pid.to_string()
@@ -223,16 +223,16 @@ fn test_run_fuzz_sets_env() {
     let folder = TempDir::new();
     let script = folder.join("write-env.sh");
     let fuzz_path_output = folder.join("fuzz-path.txt");
-    let fuzz_time_output = folder.join("fuzz-time.txt");
+    let fuzz_secs_output = folder.join("fuzz-secs.txt");
     let test_output = folder.join("test-env.txt");
     let parent_output = folder.join("parent-pid.txt");
 
     std::fs::write(
         &script,
         format!(
-            "#!/bin/sh\nprintf '%s' \"$ZX_FUZZ_PATH\" > '{}'\nprintf '%s' \"$ZX_FUZZ_TIME\" > '{}'\nprintf '%s' \"$ZX_TEST\" > '{}'\nprintf '%s' \"$ZX_PARENT_PID\" > '{}'\n",
+            "#!/bin/sh\nprintf '%s' \"$ZX_FUZZ_PATH\" > '{}'\nprintf '%s' \"$ZX_FUZZ_SECS\" > '{}'\nprintf '%s' \"$ZX_TEST\" > '{}'\nprintf '%s' \"$ZX_PARENT_PID\" > '{}'\n",
             fuzz_path_output.display(),
-            fuzz_time_output.display(),
+            fuzz_secs_output.display(),
             test_output.display(),
             parent_output.display(),
         ),
@@ -246,14 +246,14 @@ fn test_run_fuzz_sets_env() {
     let fuzz_path = folder.join("build/fuzz/base/fuzz_target");
     std::fs::create_dir_all(&fuzz_path).unwrap();
 
-    let fuzz_time: u64 = 7;
+    let fuzz_secs: u64 = 7;
     let parent_pid: u32 = 1234;
 
     RunFuzz {
         path: static_str(&script),
         parent_pid,
         fuzz_path: static_str(&fuzz_path),
-        fuzz_time,
+        fuzz_secs,
     }
     .run();
 
@@ -262,8 +262,8 @@ fn test_run_fuzz_sets_env() {
         fuzz_path.to_str().unwrap()
     );
     assert_eq!(
-        std::fs::read_to_string(&fuzz_time_output).unwrap(),
-        fuzz_time.to_string()
+        std::fs::read_to_string(&fuzz_secs_output).unwrap(),
+        fuzz_secs.to_string()
     );
     assert_eq!(std::fs::read_to_string(&test_output).unwrap(), "");
     assert_eq!(

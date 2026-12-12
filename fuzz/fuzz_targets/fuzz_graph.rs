@@ -32,7 +32,7 @@ fn config() -> &'static Config {
         cache_path: Path::new("/cache"),
         time_trace: false,
         fuzz: false,
-        fuzz_time: 2,
+        fuzz_secs: 2,
         emit_asm: false,
     })
 }

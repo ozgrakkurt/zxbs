@@ -97,7 +97,7 @@ The build system itself is a normal Cargo project: Rust edition 2024, nightly pi
 - Only the commands that run external tools (`CompileModule`, `CompileToObject`, `CompileAsmToObject`, `CompileToAssembly`, `ArchiveLib`, `LinkBinary`) spawn a tool that writes to a random temporary path before `zxbs` renames it into place. Build-system writes that could be interrupted are published the same way inside the worker: `CopyPool` jobs (cache artifact loads/stores and the scan cache write) and the cache state file write a `.tmp` file and rename it. Test stamps are the exception: they are written directly because the output directory is recreated on the next build.
 - Assembly output is a separate compiler invocation because clang cannot emit an object file and explicit assembly in one run. `--emit-asm` covers library, binary, test, and fuzz `.cc` files; module object files are deliberately excluded. Plain `.s` files from an entry's `asm/` folder are compiled by `CompileAsmToObject` and archived with the entry's library objects.
 - `ArchiveLib` intentionally accepts an empty input list. `LinkBinary` uses the library list returned by `collect_lib_path_list`, which must list dependencies *after* their dependents for static linking.
-- `RunTest` passes `ZX_TEST=1` and `ZX_PARENT_PID`, buffers output, logs failures to stderr, exits `zxbs` with the test's status code on failure, and writes a 16-byte stamp on success. `RunFuzz` passes `ZX_FUZZ_PATH`, the `ZX_FUZZ_TIME` hint, and `ZX_PARENT_PID`, buffers output, logs failures, exits with the fuzz target's status code on failure, and never writes a stamp or cache entry. `RunBinary` inherits stdio so long-running programs and benchmarks remain visible, and passes `ZX_PARENT_PID`.
+- `RunTest` passes `ZX_TEST=1` and `ZX_PARENT_PID`, buffers output, logs failures to stderr, exits `zxbs` with the test's status code on failure, and writes a 16-byte stamp on success. `RunFuzz` passes `ZX_FUZZ_PATH`, the `ZX_FUZZ_SECS` hint, and `ZX_PARENT_PID`, buffers output, logs failures, exits with the fuzz target's status code on failure, and never writes a stamp or cache entry. `RunBinary` inherits stdio so long-running programs and benchmarks remain visible, and passes `ZX_PARENT_PID`.
 - Adding a `CommandKind` also requires updating the color mapping in `src/tracer.rs` and the expected colors in `tests/tracer.rs`.
 - `Tracer::print_json` builds JSON by hand; string fields must go through `write_json_string`, and `fuzz_tracer` verifies the result parses.
 
@@ -130,7 +130,7 @@ The integration tests in `tests/end_to_end.rs` and `tests/plan.rs` compile C++ f
 - Targets are built with `--target=x86_64-linux-none`, `-nostdlib++`, `-nostdlib`, and `-nostdinc`. There are no standard headers and no macros except build-system/compiler definitions such as `ZX_DEV`, `ZX_DEBUG_INFO`, and `ZX_FUZZ`.
 - Programs must provide required runtime pieces themselves (`_start`, `memcpy`, `memcmp`, `strlen`, and similar as needed).
 - A test is successful when its executable exits with status `0`. Tests must be deterministic because successful runs are cached.
-- Fuzz targets are `.cc` files under an entry's `fuzz/` folder. Fuzz binaries are always built but only run by the `test` subcommand with the `--fuzz` flag, are never cached, and receive a time hint in `ZX_FUZZ_TIME` that `zxbs` does not enforce. `ZX_FUZZ_PATH` points to a persistent per-fuzz-target directory for corpora/crash inputs.
+- Fuzz targets are `.cc` files under an entry's `fuzz/` folder. Fuzz binaries are always built but only run by the `test` subcommand with the `--fuzz` flag, are never cached, and receive a time hint in `ZX_FUZZ_SECS` that `zxbs` does not enforce. `ZX_FUZZ_PATH` points to a persistent per-fuzz-target directory for corpora/crash inputs.
 - `--fuzz` enables clang sanitizer coverage (`trace-pc-guard`, `trace-cmp`, `trace-div`, `indirect-calls`, and `stack-depth` with a stack-depth callback minimum of 16). There is no compiler runtime, so fixtures that are built or run with `--fuzz` must provide the matching `__sanitizer_cov_*` callbacks themselves; the `base` fixture in `tests/make_folders/` defines them and its fuzz target exercises every enabled instrumentation kind.
 - Functions are not inlined across source files unless marked `inline`; headers and exported macros are not supported.
 
@@ -143,7 +143,7 @@ The integration tests in `tests/end_to_end.rs` and `tests/plan.rs` compile C++ f
   2. Add the field to `Config`.
   3. If it affects compiler/linker output, put it in `cxxflags`/`ldflags` or explicitly hash it in `base_hash.rs`.
   4. Update `README.md` and the relevant tests.
-- `--fuzz-time` requires `--fuzz`. It only sets the `ZX_FUZZ_TIME` hint environment variable for fuzz runs and does not affect compiler output, so it is not part of the base hash.
+- `--fuzz-secs` requires `--fuzz`. It only sets the `ZX_FUZZ_SECS` hint environment variable for fuzz runs and does not affect compiler output, so it is not part of the base hash.
 - Compiler and linker flags are fixed in `src/config.rs`; there is no user config file. The README is the source of truth for the public flag list and defaults.
 
 ## Tests, formatting, and verification

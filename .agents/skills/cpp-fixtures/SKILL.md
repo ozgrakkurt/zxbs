@@ -60,7 +60,7 @@ and the expected extension (`.cc`, `.cppm`, `.s`).
   tests are cached. Print nothing unless a test failure needs the output.
 - Functions are not inlined across source files unless marked `inline`.
 - A test receives `ZX_TEST=1` and `ZX_PARENT_PID`; a fuzz target receives
-  `ZX_FUZZ_PATH`, `ZX_FUZZ_TIME`, and `ZX_PARENT_PID`. Do not rely on a
+  `ZX_FUZZ_PATH`, `ZX_FUZZ_SECS`, and `ZX_PARENT_PID`. Do not rely on a
   particular parent process behavior beyond those variables.
 
 ## Fuzz fixtures

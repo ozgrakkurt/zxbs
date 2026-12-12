@@ -371,7 +371,7 @@ fn check_run_fuzz_task(
     fuzz_path: &str,
     entry_name: &str,
     fuzz_name: &str,
-    fuzz_time: u64,
+    fuzz_secs: u64,
 ) {
     assert_eq!(interner.get(task.part_name), fuzz_name);
 
@@ -386,7 +386,7 @@ fn check_run_fuzz_task(
             assert_eq!(rf.path, exe_path);
             assert_eq!(rf.parent_pid, PARENT_PID);
             assert_eq!(rf.fuzz_path, target_fuzz_path);
-            assert_eq!(rf.fuzz_time, fuzz_time);
+            assert_eq!(rf.fuzz_secs, fuzz_secs);
         }
         _ => unreachable!(),
     }
@@ -778,7 +778,7 @@ fn check_entry_tasks(
         );
         i += 1;
 
-        if let Some(fuzz_time) = run_fuzz {
+        if let Some(fuzz_secs) = run_fuzz {
             check_run_fuzz_task(
                 entry_tasks[i],
                 interner,
@@ -786,7 +786,7 @@ fn check_entry_tasks(
                 fuzz_path,
                 &entry_name,
                 fuzz_name,
-                fuzz_time,
+                fuzz_secs,
             );
             i += 1;
         }
@@ -1130,7 +1130,7 @@ fn test_fuzz_targets_run_only_with_fuzz() {
         copy_pool(),
     );
 
-    // Check every task of the entry in order. Passing `Some(cfg.fuzz_time)`
+    // Check every task of the entry in order. Passing `Some(cfg.fuzz_secs)`
     // makes `check_entry_tasks` also verify the fuzz run task, which is only
     // planned when `--fuzz` is enabled and the subcommand is `test`.
     let build_path = cfg.build_path.to_str().unwrap();
@@ -1151,7 +1151,7 @@ fn test_fuzz_targets_run_only_with_fuzz() {
         &lib_paths,
         cache_files_path,
         cfg.emit_asm,
-        Some(cfg.fuzz_time),
+        Some(cfg.fuzz_secs),
         &mut store_hashes,
     );
 

@@ -485,13 +485,13 @@ impl RunTest {
 // next `test` invocation with the `--fuzz` flag.
 //
 // The binary gets the per-target fuzz directory in $ZX_FUZZ_PATH, a time hint
-// in $ZX_FUZZ_TIME that zxbs does not enforce, and the zxbs PID in
+// in $ZX_FUZZ_SECS that zxbs does not enforce, and the zxbs PID in
 // $ZX_PARENT_PID.
 pub struct RunFuzz {
     pub path: &'static str,
     pub parent_pid: u32,
     pub fuzz_path: &'static str,
-    pub fuzz_time: u64,
+    pub fuzz_secs: u64,
 }
 
 impl RunFuzz {
@@ -507,7 +507,7 @@ impl RunFuzz {
     pub fn run(&self) {
         let output = match std::process::Command::new(self.path)
             .env("ZX_FUZZ_PATH", self.fuzz_path)
-            .env("ZX_FUZZ_TIME", self.fuzz_time.to_string())
+            .env("ZX_FUZZ_SECS", self.fuzz_secs.to_string())
             .env("ZX_PARENT_PID", self.parent_pid.to_string())
             .output()
         {

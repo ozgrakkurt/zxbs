@@ -41,9 +41,9 @@ pub struct Config {
     /// Whether compiler fuzz instrumentation and `-DZX_FUZZ` are enabled, and
     /// whether fuzz targets are run by the `test` subcommand.
     pub fuzz: bool,
-    /// Time hint in seconds passed to fuzz targets as `ZX_FUZZ_TIME`. `zxbs`
+    /// Time hint in seconds passed to fuzz targets as `ZX_FUZZ_SECS`. `zxbs`
     /// does not enforce it.
-    pub fuzz_time: u64,
+    pub fuzz_secs: u64,
     /// Emit annotated assembly (`.s`) next to library, binary, test and fuzz
     /// object files. Module object files are not included.
     pub emit_asm: bool,
@@ -410,10 +410,10 @@ impl Config {
         let dev_mode = parse_bool_arg(&mut flags, "dev-mode", true);
         let debug_info = parse_bool_arg(&mut flags, "debug-info", true);
         let fuzz = parse_bool_arg(&mut flags, "fuzz", false);
-        let fuzz_time_set = flags.contains_key("--fuzz-time");
-        let fuzz_time = parse_u64_arg(&mut flags, "--fuzz-time", 2);
-        if fuzz_time_set && !fuzz {
-            panic!("Using --fuzz-time without --fuzz doesn't make sense.");
+        let fuzz_secs_set = flags.contains_key("--fuzz-secs");
+        let fuzz_secs = parse_u64_arg(&mut flags, "--fuzz-secs", 2);
+        if fuzz_secs_set && !fuzz {
+            panic!("Using --fuzz-secs without --fuzz doesn't make sense.");
         }
         let src_dir = parse_str_arg(&mut flags, "--src-dir", "src");
         let build_dir = parse_str_arg(&mut flags, "--build-dir", "build");
@@ -464,7 +464,7 @@ impl Config {
             ldflags,
             time_trace,
             fuzz,
-            fuzz_time,
+            fuzz_secs,
             emit_asm,
         }
     }

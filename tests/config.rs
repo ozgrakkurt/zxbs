@@ -53,7 +53,7 @@ fn test_default_flag_values() {
     assert!(!has_flag(cfg.cxxflags, FUZZ_COVERAGE_FLAGS));
     assert!(!has_flag(cfg.cxxflags, FUZZ_STACK_DEPTH_CALLBACK_MIN));
     assert!(!cfg.fuzz);
-    assert_eq!(cfg.fuzz_time, 2);
+    assert_eq!(cfg.fuzz_secs, 2);
     assert!(!cfg.emit_asm);
 
     // Unwinding via eh_frame is never used, regardless of debug info.
@@ -194,33 +194,33 @@ fn test_fuzz_flags() {
 }
 
 #[test]
-fn test_fuzz_time_flag() {
+fn test_fuzz_secs_flag() {
     let cfg = Config::parse_config(HashMap::default());
-    assert_eq!(cfg.fuzz_time, 2);
+    assert_eq!(cfg.fuzz_secs, 2);
 
-    let cfg = Config::parse_config(flags(&[("--fuzz", None), ("--fuzz-time", Some("10"))]));
-    assert_eq!(cfg.fuzz_time, 10);
+    let cfg = Config::parse_config(flags(&[("--fuzz", None), ("--fuzz-secs", Some("10"))]));
+    assert_eq!(cfg.fuzz_secs, 10);
 
-    let cfg = Config::parse_config(flags(&[("--fuzz", None), ("--fuzz-time", Some("0"))]));
-    assert_eq!(cfg.fuzz_time, 0);
+    let cfg = Config::parse_config(flags(&[("--fuzz", None), ("--fuzz-secs", Some("0"))]));
+    assert_eq!(cfg.fuzz_secs, 0);
 }
 
 #[test]
-#[should_panic(expected = "--fuzz-time without --fuzz")]
-fn test_fuzz_time_without_fuzz_is_rejected() {
-    Config::parse_config(flags(&[("--fuzz-time", Some("10"))]));
+#[should_panic(expected = "--fuzz-secs without --fuzz")]
+fn test_fuzz_secs_without_fuzz_is_rejected() {
+    Config::parse_config(flags(&[("--fuzz-secs", Some("10"))]));
 }
 
 #[test]
-#[should_panic(expected = "Expected a value for flag `--fuzz-time`")]
-fn test_fuzz_time_flag_without_a_value_is_rejected() {
-    Config::parse_config(flags(&[("--fuzz", None), ("--fuzz-time", None)]));
+#[should_panic(expected = "Expected a value for flag `--fuzz-secs`")]
+fn test_fuzz_secs_flag_without_a_value_is_rejected() {
+    Config::parse_config(flags(&[("--fuzz", None), ("--fuzz-secs", None)]));
 }
 
 #[test]
-#[should_panic(expected = "Expected a non-negative integer for flag `--fuzz-time`")]
-fn test_fuzz_time_flag_rejects_invalid_values() {
-    Config::parse_config(flags(&[("--fuzz", None), ("--fuzz-time", Some("soon"))]));
+#[should_panic(expected = "Expected a non-negative integer for flag `--fuzz-secs`")]
+fn test_fuzz_secs_flag_rejects_invalid_values() {
+    Config::parse_config(flags(&[("--fuzz", None), ("--fuzz-secs", Some("soon"))]));
 }
 
 #[test]
@@ -401,17 +401,17 @@ fn test_parse_cli_args() {
     assert!(cfg.cxxflags.contains(&"-O2"));
 }
 
-// `--fuzz-time` is a plain value flag that can be combined with the `test`
+// `--fuzz-secs` is a plain value flag that can be combined with the `test`
 // subcommand.
 #[test]
-fn test_parse_cli_args_with_fuzz_time() {
+fn test_parse_cli_args_with_fuzz_secs() {
     let (cfg, sc) = Config::parse_cli_args(
-        &mut ["--fuzz", "--fuzz-time=7", "test"]
+        &mut ["--fuzz", "--fuzz-secs=7", "test"]
             .map(str::to_owned)
             .into_iter(),
     );
 
-    assert_eq!(cfg.fuzz_time, 7);
+    assert_eq!(cfg.fuzz_secs, 7);
     assert!(cfg.cxxflags.contains(&"-DZX_FUZZ"));
     assert_eq!(sc, Subcommand::Test);
 }
