@@ -46,13 +46,11 @@ rustup target add x86_64-unknown-linux-musl --toolchain nightly
 ./release.sh
 ```
 
-`release.sh` runs the full validation, including the fuzz targets, so it also needs honggfuzz, GNU `parallel` (for example `sudo apt install parallel`), and honggfuzz's build dependencies:
+`release.sh` runs the full validation, including the fuzz targets, so it also needs `cargo-fuzz` and GNU `parallel` (for example `sudo apt install parallel`):
 
 ```bash
-cargo install honggfuzz
+cargo install cargo-fuzz
 ```
-
-Honggfuzz requires a C compiler, GNU Make, and the BFD, libunwind, and liblzma development files (for example `build-essential binutils-dev libunwind-dev liblzma-dev` on Debian/Ubuntu). The installed `cargo-hfuzz` version must match the `honggfuzz` version resolved in `fuzz/Cargo.lock`, so rerun `cargo install honggfuzz` after the dependency is updated.
 
 `release.sh` targets the native CPU, so the resulting binary may use instructions that other machines do not support. It is completely static and is built with fat LTO across all crates and `std`.
 
@@ -337,7 +335,7 @@ cargo test --all-targets --all-features --release
 
 The test suites are built with `panic = "abort"`, exactly like release builds: `.cargo/config.toml` enables nightly's `-Z panic-abort-tests` and `rust-toolchain.toml` pins nightly. `tests/panic_abort.rs` fails if the suite is built without it.
 
-`./develop.sh` runs all of the above plus the fuzz crate's update, format, and lint steps and the repository's Rust fuzz targets. The fuzz targets run in parallel, each with a single honggfuzz worker thread, for `FUZZ_TIME` seconds (2 by default). Set `FUZZ_TIME` to change the runtime:
+`./develop.sh` runs all of the above and then `./fuzz.sh`, which updates, formats, and lints the fuzz crate and runs all fuzz targets with the default runtime. Set `FUZZ_TIME` to change the fuzz runtime:
 
 ```bash
 FUZZ_TIME=60 ./develop.sh
@@ -361,9 +359,9 @@ implementation part that does return a Result and a panicking wrapper that is us
 
 ### Fuzz Targets
 
-The repository's Rust fuzz targets are located in the top-level `fuzz` folder and use the `honggfuzz` crate. Run them from the `fuzz` directory with `cargo hfuzz`, for example `cargo hfuzz run fuzz_parsers`. The pinned toolchain from `rust-toolchain.toml` is used automatically. The fuzz targets are built with `panic = "abort"` (see `fuzz/Cargo.toml`) so fuzzing sees the same aborting behavior as release builds.
+The repository's Rust fuzz targets are located in the top-level `fuzz` folder and use `libfuzzer-sys`. Run them from the `fuzz` directory with `cargo fuzz`, for example `cargo fuzz run fuzz_parsers`. The pinned toolchain from `rust-toolchain.toml` is used automatically. The fuzz targets are built with `panic = "abort"` (see `fuzz/Cargo.toml`) so fuzzing sees the same aborting behavior as release builds.
 
-`./develop.sh` runs all fuzz targets in parallel, each with one honggfuzz worker thread (`HFUZZ_RUN_ARGS="-n 1 ..."`), for `FUZZ_TIME` seconds (2 by default; override with `FUZZ_TIME=60 ./develop.sh`). The script fails if a target crashes. Running them requires `cargo-hfuzz` (`cargo install honggfuzz`) and honggfuzz's build dependencies.
+`./fuzz.sh` updates, formats, and lints the fuzz crate and runs all fuzz targets in parallel through GNU `parallel`, with at most one single-threaded libFuzzer process per CPU, for `FUZZ_TIME` seconds each (2 by default; override with `FUZZ_TIME=60 ./fuzz.sh`). The script fails if a target crashes. Running them requires `cargo-fuzz` (`cargo install cargo-fuzz`) and GNU `parallel` (`sudo apt install parallel`).
 
 The top-level `fuzz` folder needs to be separately linted and formatted.
 

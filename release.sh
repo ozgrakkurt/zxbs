@@ -11,14 +11,13 @@
 # The repository pins nightly in rust-toolchain.toml. This additionally
 # requires the rust-src component and the musl target. rustfmt and clippy come
 # with rustup's default profile; they are still checked below because
-# develop.sh formats and lints the fuzz crate with them.
+# develop.sh and fuzz.sh use them to format and lint the fuzz crate.
 #   rustup component add rust-src --toolchain nightly
 #   rustup target add x86_64-unknown-linux-musl --toolchain nightly
 #
-# Before building, this runs develop.sh, including the fuzz targets. The fuzz
-# pass uses the default runtime configured in develop.sh, so it additionally
-# needs cargo-hfuzz ("cargo install honggfuzz"), GNU parallel, and honggfuzz's
-# build dependencies (binutils, libunwind and liblzma development files).
+# Before building, this runs develop.sh, which also calls fuzz.sh. The fuzz
+# pass uses the default runtime configured in fuzz.sh, so it additionally
+# needs cargo-fuzz ("cargo install cargo-fuzz") and GNU parallel.
 #
 # Extra cargo arguments are passed through, for example:
 #   ./release.sh --timings
@@ -40,7 +39,8 @@ for component in rust-src rustfmt clippy; do
     fi
 done
 
-# Run the development cycle from develop.sh, including the fuzz runs.
+# Run the development cycle from develop.sh, including the fuzz runs via
+# fuzz.sh.
 bash ./develop.sh
 
 # `crt-static` and a static relocation model produce a regular non-PIE
