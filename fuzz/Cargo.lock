@@ -82,9 +82,9 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "libc"
-version = "0.2.191"
+version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "memmap2"
@@ -97,9 +97,9 @@ dependencies = [
 
 [[package]]
 name = "nojson"
-version = "0.3.16"
+version = "0.3.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b88da0c1ed3030692d6df4d35d5bcaef1e53b840fa21d9d708aca2595f21d8f0"
+checksum = "e8641cccb5faf78ae78e33b819b4045c66e29f2737e8907ebe386540fe19ce87"
 
 [[package]]
 name = "r-efi"

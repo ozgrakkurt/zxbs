@@ -15,7 +15,7 @@ pub struct BuildLock {
 }
 
 impl BuildLock {
-    // Blocks until this process holds the exclusive lock on `lock_path`.
+    // Acquires the exclusive lock on `lock_path`, failing if another process holds it.
     pub fn acquire(lock_path: &Path) -> BuildLock {
         std::fs::create_dir_all(lock_path.parent().unwrap()).unwrap();
         assert_not_symlink(lock_path);
@@ -37,17 +37,10 @@ impl BuildLock {
         match file.try_lock() {
             Ok(()) => {}
             Err(TryLockError::WouldBlock) => {
-                eprintln!("Blocking waiting on build lock at: {}", lock_path.display());
-
-                file.lock().unwrap_or_else(|e| {
-                    panic!(
-                        "Failed to lock the build lock at: `{}`: {}",
-                        lock_path.display(),
-                        e
-                    )
-                });
-
-                eprintln!("Acquired the build lock at: {}", lock_path.display());
+                panic!(
+                    "The build directory is already locked by another process: `{}`",
+                    lock_path.display()
+                )
             }
             Err(TryLockError::Error(e)) => {
                 panic!(
