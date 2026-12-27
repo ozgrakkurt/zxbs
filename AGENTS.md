@@ -131,7 +131,7 @@ The integration tests in `tests/end_to_end.rs` and `tests/plan.rs` compile C++ f
 - Programs must provide required runtime pieces themselves (`_start`, `memcpy`, `memcmp`, `strlen`, and similar as needed).
 - A test is successful when its executable exits with status `0`. Tests must be deterministic because successful runs are cached.
 - Fuzz targets are `.cc` files under an entry's `fuzz/` folder. Fuzz binaries are always built but only run by the `test` subcommand with the `--fuzz` flag, are never cached, and run with `ZX_FUZZ=1` to mark the run as a fuzz run. They receive a time hint in `ZX_FUZZ_SECS` that `zxbs` does not enforce. `ZX_FUZZ_PATH` points to a persistent per-fuzz-target directory for corpora/crash inputs.
-- `--fuzz` enables clang sanitizer coverage (`trace-pc-guard`, `trace-cmp`, `trace-div`, `indirect-calls`, and `stack-depth` with a stack-depth callback minimum of 16). There is no compiler runtime, so fixtures that are built or run with `--fuzz` must provide the matching `__sanitizer_cov_*` callbacks themselves; the `base` fixture in `tests/make_folders/` defines them and its fuzz target exercises every enabled instrumentation kind.
+- `--fuzz` enables clang sanitizer coverage (`trace-pc-guard`). There is no compiler runtime, so fixtures that are built or run with `--fuzz` must provide the matching `__sanitizer_cov_*` callbacks themselves; the `base` fixture in `tests/make_folders/` defines them and its fuzz target exercises the instrumentation.
 - Functions are not inlined across source files unless marked `inline`; headers and exported macros are not supported.
 
 ## CLI and configuration changes

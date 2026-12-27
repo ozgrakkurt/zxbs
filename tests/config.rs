@@ -39,9 +39,7 @@ fn has_flag(flags: &[&str], flag: &str) -> bool {
     flags.contains(&flag)
 }
 
-const FUZZ_COVERAGE_FLAGS: &str =
-    "-fsanitize-coverage=trace-pc-guard,trace-cmp,trace-div,indirect-calls,stack-depth";
-const FUZZ_STACK_DEPTH_CALLBACK_MIN: &str = "-fsanitize-coverage-stack-depth-callback-min=16";
+const FUZZ_COVERAGE_FLAGS: &str = "-fsanitize-coverage=trace-pc-guard";
 
 #[test]
 fn test_default_flag_values() {
@@ -50,7 +48,6 @@ fn test_default_flag_values() {
     assert!(has_flag(cfg.cxxflags, "-DZX_DEV"));
     assert!(has_flag(cfg.cxxflags, "-g1"));
     assert!(!has_flag(cfg.cxxflags, FUZZ_COVERAGE_FLAGS));
-    assert!(!has_flag(cfg.cxxflags, FUZZ_STACK_DEPTH_CALLBACK_MIN));
     assert!(!cfg.fuzz);
     assert_eq!(cfg.fuzz_secs, 2);
     assert!(!cfg.emit_asm);
@@ -184,9 +181,7 @@ fn test_fuzz_flags() {
     let cfg = Config::parse_config(flags(&[("--fuzz", None)]));
     assert!(cfg.fuzz);
     assert!(has_flag(cfg.cxxflags, FUZZ_COVERAGE_FLAGS));
-    assert!(has_flag(cfg.cxxflags, FUZZ_STACK_DEPTH_CALLBACK_MIN));
     assert!(!has_flag(cfg.asmflags, FUZZ_COVERAGE_FLAGS));
-    assert!(!has_flag(cfg.asmflags, FUZZ_STACK_DEPTH_CALLBACK_MIN));
 }
 
 #[test]

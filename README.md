@@ -214,20 +214,17 @@ Fuzz targets are `.cc` files under the `fuzz` folder of an entry. They are compi
 
 Fuzz executables are built by the `test`, `build`, and `run` subcommands, but they are only run by the `test` subcommand with the `--fuzz` flag. Use `zxbs --fuzz test` to build and run all fuzz targets.
 
-`--fuzz` also enables clang's sanitizer coverage so the fuzz engine can access coverage information. It enables the `trace-pc-guard`, `trace-cmp`,
-`trace-div`, `indirect-calls` and `stack-depth` instrumentations:
+`--fuzz` also enables clang's sanitizer coverage so the fuzz engine can access coverage information. It enables the `trace-pc-guard`
+instrumentation:
 
 ```
--fsanitize-coverage=trace-pc-guard,trace-cmp,trace-div,indirect-calls,stack-depth
--fsanitize-coverage-stack-depth-callback-min=16
+-fsanitize-coverage=trace-pc-guard
 ```
 
 The project must provide the matching sanitizer coverage callbacks itself because it is linked without libc or a compiler
-runtime: `__sanitizer_cov_trace_pc_guard_init`, `__sanitizer_cov_trace_pc_guard`, `__sanitizer_cov_trace_cmp1/2/4/8`,
-`__sanitizer_cov_trace_const_cmp1/2/4/8`, `__sanitizer_cov_trace_switch`, `__sanitizer_cov_trace_div4/8`,
-`__sanitizer_cov_trace_pc_indir` and `__sanitizer_cov_stack_depth`. Only the callbacks for the instrumentation that clang
-actually emits are required. The fuzz engine implementation is expected to hook into the clang sanitizer coverage as
-described in the [clang SanitizerCoverage documentation](https://clang.llvm.org/docs/SanitizerCoverage.html).
+runtime: `__sanitizer_cov_trace_pc_guard_init` and `__sanitizer_cov_trace_pc_guard`. The fuzz engine implementation is expected
+to hook into the clang sanitizer coverage as described in the
+[clang SanitizerCoverage documentation](https://clang.llvm.org/docs/SanitizerCoverage.html).
 
 Fuzz targets receive a time hint through the `ZX_FUZZ_SECS` environment variable, in seconds. The fuzz engine is expected
 to stop near that time so a `test` run takes roughly the configured duration, but `zxbs` does not enforce or check the limit.

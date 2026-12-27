@@ -223,8 +223,8 @@ fn test_smoke() {
 
 // Fuzz executables are compiled and linked with clang's sanitizer coverage
 // instrumentation. The fixture library provides the callbacks and the fixture
-// fuzz target references every enabled instrumentation kind, so this catches
-// missing callbacks and link failures that builds without `--fuzz` cannot see.
+// fuzz target exercises the instrumentation, so this catches missing callbacks
+// and link failures that builds without `--fuzz` cannot see.
 #[test]
 fn test_fuzz_instrumentation() {
     let folder = TempDir::new();

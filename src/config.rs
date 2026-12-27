@@ -227,10 +227,7 @@ fn make_cxxflags(cfg: &FlagCfg) -> Vec<&'static str> {
     }
 
     if cfg.fuzz {
-        cxxflags.push(
-            "-fsanitize-coverage=trace-pc-guard,trace-cmp,trace-div,indirect-calls,stack-depth",
-        );
-        cxxflags.push("-fsanitize-coverage-stack-depth-callback-min=16");
+        cxxflags.push("-fsanitize-coverage=trace-pc-guard");
     }
 
     cxxflags

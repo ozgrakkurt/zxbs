@@ -66,17 +66,15 @@ and the expected extension (`.cc`, `.cppm`, `.s`).
 ## Fuzz fixtures
 
 `--fuzz` adds clang sanitizer coverage to **every** C++ file:
-`trace-pc-guard`, `trace-cmp`, `trace-div`, `indirect-calls`, and
-`stack-depth`. There is no compiler runtime, so the linked program must define
-the matching callbacks. `make_baselib` defines all of them, including
-`__sanitizer_cov_trace_pc_guard_init`, the `cmp`/`const_cmp` variants,
-`trace_switch`, `trace_div4/8`, `trace_pc_indir`, and
-`__sanitizer_cov_stack_depth`. Reuse that library or provide the same set in a
-fixture that is built with `--fuzz`.
+`trace-pc-guard`. There is no compiler runtime, so the linked program must
+define the matching callbacks. `make_baselib` defines
+`__sanitizer_cov_trace_pc_guard_init` and
+`__sanitizer_cov_trace_pc_guard`. Reuse that library or provide the same
+callbacks in a fixture that is built with `--fuzz`.
 
-A fuzz fixture should reference each enabled instrumentation kind so a missing
-callback becomes a link error rather than an unexercised path. Fuzz runs are
-never cached and the target writes no stamp.
+A fuzz fixture should exercise the instrumentation so a missing callback
+becomes a link error rather than an unexercised path. Fuzz runs are never
+cached and the target writes no stamp.
 
 ## Assembly fixtures
 
