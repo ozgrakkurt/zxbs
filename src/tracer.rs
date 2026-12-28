@@ -30,33 +30,21 @@ pub struct Tracer {
 // Yes, just using 'gray' 'orange' etc. doesn't work.
 //
 // Taken from:
-// https://chromium.googlesource.com/external/trace-viewer/+/bf55211014397cf0ebcd9e7090de1c4f84fc3ac0/tracing/tracing/ui/base/color_scheme.html
-const COLORS: [&str; 25] = [
+// https://chromium.googlesource.com/catapult/+/refs/heads/main/tracing/tracing/base/color_scheme.html
+const COLORS: [&str; 13] = [
     "thread_state_iowait",
     "thread_state_running",
     "thread_state_runnable",
     "thread_state_sleeping",
     "thread_state_unknown",
-    "memory_dump",
+    "background_memory_dump",
     "generic_work",
     "good",
     "bad",
     "terrible",
     "black",
     "rail_response",
-    "rail_animate",
-    "rail_idle",
-    "rail_load",
-    "used_memory_column",
-    "older_used_memory_column",
-    "tracing_memory_column",
-    "cq_build_running",
-    "cq_build_passed",
-    "cq_build_failed",
-    "cq_build_abandoned",
-    "cq_build_attempt_running",
-    "cq_build_attempt_passed",
-    "cq_build_attempt_failed",
+    "rail_animation",
 ];
 
 fn command_kind_to_color(kind: CommandKind) -> &'static str {
