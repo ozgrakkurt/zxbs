@@ -3,6 +3,8 @@
 This project is written to build [zx](https://github.com/ozgrakkurt/zx). It is not intended to be used for other projects.
 I do expect the source code and the documentation here to be useful for people who are interested in build systems or want to implement build systems themselves.
 
+I also wrote a [blog post about this project](https://ozgurakkurt.com/blog/cpp-build-system/).
+
 This is a build system for C++ projects that:
 
 - Use [C++ modules](https://clang.llvm.org/docs/StandardCPlusPlusModules.html) instead of header files.
