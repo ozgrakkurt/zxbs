@@ -350,7 +350,7 @@ The tests are 90% vibe-coded. The implementation is 100% throughly reviewed/unde
 
 I initially wrote the tests myself but I hate writing tests and found that the LLMs do an OK job.
 
-Probably do a full review and make it re-write them in a better way but didn't have time to do that yet.
+Probably should do a full review and make LLMs re-write the tests in a better way, but I didn't have time to do that yet.
 
 LLMs are also heavily used for doing review, basically every commit goes through LLM reviews.
 
