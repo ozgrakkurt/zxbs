@@ -344,6 +344,16 @@ There are three scripts that implement the development flow:
 ./release.sh
 ```
 
+### LLM Usage
+
+The tests are 90% vibe-coded. The implementation is 100% throughly reviewed/understood and 90% written by me.
+
+I initially wrote the tests myself but I hate writing tests and found that the LLMs do an OK job.
+
+Probably do a full review and make it re-write them in a better way but didn't have time to do that yet.
+
+LLMs are also heavily used for doing review, basically every commit goes through LLM reviews.
+
 ### Nightly
 
 Everything in this repo uses `nightly`. This is configured in `./rust-toolchain.toml`.
