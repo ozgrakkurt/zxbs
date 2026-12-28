@@ -3,8 +3,8 @@
 # Fail early if one of the commands fail
 set -euo pipefail
 
-# Seconds to fuzz each target for. Override with `FUZZ_TIME=60 ./fuzz.sh`.
-FUZZ_TIME="${FUZZ_TIME:-2}"
+# Seconds to fuzz each target for. Override with `ZXBS_FUZZ_SECS=60 ./fuzz.sh`.
+ZXBS_FUZZ_SECS="${ZXBS_FUZZ_SECS:-2}"
 
 cargo update --manifest-path=./fuzz/Cargo.toml
 cargo fmt --manifest-path=./fuzz/Cargo.toml
@@ -39,7 +39,7 @@ done
     log_dir="$(mktemp -d)"
     trap 'rm -rf "${log_dir}"' EXIT
 
-    export FUZZ_TIME host_triple target_dir log_dir
+    export ZXBS_FUZZ_SECS host_triple target_dir log_dir
 
     # Parallel runs commands through a shell, so a `bash -c` script kept in a
     # shell variable would lose its quoting. Use an exported function instead.
@@ -58,7 +58,7 @@ done
                 "${target_dir}/${host_triple}/release/${target}" \
                     "${corpus}" \
                     -artifact_prefix="${artifacts}/" \
-                    -max_total_time="${FUZZ_TIME}" \
+                    -max_total_time="${ZXBS_FUZZ_SECS}" \
                     >"${log}" 2>&1; then
             echo "Fuzzing '${target}' failed. Output:" >&2
             tail -n 100 "${log}" >&2 || true
@@ -69,7 +69,7 @@ done
 
     printf '%s\n' "${fuzz_targets[@]}" | parallel -j "${num_threads}" run_fuzz_target {}
 
-    printf 'Ran these fuzz targets for %s seconds each:\n' "${FUZZ_TIME}"
+    printf 'Ran these fuzz targets for %s seconds each:\n' "${ZXBS_FUZZ_SECS}"
     for target in "${fuzz_targets[@]}"; do
         printf -- '- %s\n' "${target}"
     done

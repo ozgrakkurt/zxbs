@@ -1,5 +1,8 @@
 # ZX Build System
 
+This project is written to build [zx](https://github.com/ozgrakkurt/zx). It is not intended to be used for other projects.
+I do expect the source code and the documentation here to be useful for people who are interested in build systems or want to implement build systems themselves.
+
 This is a build system for C++ projects that:
 
 - Use [C++ modules](https://clang.llvm.org/docs/StandardCPlusPlusModules.html) instead of header files.
@@ -7,20 +10,12 @@ This is a build system for C++ projects that:
 - Don't depend on standard library, libc or any headers.
 - Target x86_64 linux using clang.
 
-## Features
+## Build From Source
 
-- Fast, parallel and pipelined build.
-- Content-hash based caching for build artifacts and test run results.
-- Built-in source code formatting using clang-format.
-- Build time profiling.
+Both the host and the target are required to be `x86_64-linux` with a CPU that has feature-set at least equal to `znver4`.
 
-## Example
-
-[zx](https://github.com/ozgrakkurt/zx) is an example codebase that uses this build system.
-
-## Install
-
-Both the host and the target are required to be `x86_64-linux`.
+The build is done using `-march=native` for both the rust implementation here and the C++ project when `zxbs` builds it. So the code
+is always expected to be only run on the machine that built it.
 
 Install by building the binary locally with `release.sh`.
 
@@ -34,34 +29,39 @@ lld
 ```
 
 These requirements can be installed by doing something like this on most linux distros:
-```
+```bash
 sudo pacman -S clang llvm lld
 ```
 
-Building requires [rustup](https://rust-lang.org/learn/get-started/). The toolchain is pinned to nightly in `rust-toolchain.toml`, which rustup installs automatically. Nightly is required because tests are built with `panic = "abort"` (via `-Z panic-abort-tests` in `.cargo/config.toml`) and `release.sh` rebuilds `std`. `release.sh` additionally needs the `rust-src` component and the musl target:
+Build requirements:
+```
+nightly toolchain
+rust-src component
+musl target
+cargo-fuzz
+gnu parallel
+```
 
+These can be installed with:
 ```bash
+rustup install nightly
 rustup component add rust-src --toolchain nightly
 rustup target add x86_64-unknown-linux-musl --toolchain nightly
+cargo +nightly install cargo-fuzz
+
+sudo pacman -S parallel # Or use sudo apt install parallel
+```
+
+Then the binary can be built by running:
+```bash
 ./release.sh
 ```
+This script runs tests and creates an optimized binary at `target/x86_64-unknown-linux-musl/release/zxbs`.
 
-`release.sh` runs the full validation, including the fuzz targets, so it also needs `cargo-fuzz` and GNU `parallel` (for example `sudo apt install parallel`):
-
+Then the binary can be copied to some location in $PATH with a command like this (assuming ~/.local/bin is in $PATH):
 ```bash
-cargo install cargo-fuzz
-```
-
-`release.sh` targets the native CPU, so the resulting binary may use instructions that other machines do not support. It is completely static and is built with fat LTO across all crates and `std`.
-
-The executable is at `target/x86_64-unknown-linux-musl/release/zxbs`; to install it:
-
-```bash
-mkdir -p ~/.local/bin
 cp target/x86_64-unknown-linux-musl/release/zxbs ~/.local/bin/zxbs
 ```
-
-Make sure `~/.local/bin` is in your `PATH`.
 
 ## CLI
 
@@ -204,7 +204,7 @@ Tests run with the `ZX_TEST=1` and `ZX_PARENT_PID` environment variables set. `Z
 
 Successful tests are cached. So tests are expected to always be deterministic. Meaning they should always produce the same result.
 
-If a test fails, the build system will log the `STDERR` of the test executable into its own `STDERR`.
+If a test fails, the build system will log the `STDERR` of the test executable into its own `STDERR` and exit with failure.
 
 ## Fuzz Targets
 
@@ -212,20 +212,18 @@ Fuzz targets are `.cc` files under the `fuzz` folder of an entry. They are compi
 
 Fuzz executables are built by the `test`, `build`, and `run` subcommands, but they are only run by the `test` subcommand with the `--fuzz` flag. Use `zxbs --fuzz test` to build and run all fuzz targets.
 
-`--fuzz` also enables clang's sanitizer coverage so the fuzz engine can access coverage information. It enables the `trace-pc-guard`
-instrumentation:
+`--fuzz` also enables clang's [sanitizer coverage](https://clang.llvm.org/docs/SanitizerCoverage.html) so the fuzz engine can access coverage information.
 
+It enables the `trace-pc-guard` instrumentation:
 ```
 -fsanitize-coverage=trace-pc-guard
 ```
-
-The project must provide the matching sanitizer coverage callbacks itself because it is linked without libc or a compiler
-runtime: `__sanitizer_cov_trace_pc_guard_init` and `__sanitizer_cov_trace_pc_guard`. The fuzz engine implementation is expected
-to hook into the clang sanitizer coverage as described in the
-[clang SanitizerCoverage documentation](https://clang.llvm.org/docs/SanitizerCoverage.html).
+The C++ code must provide the matching sanitizer coverage callbacks.
 
 Fuzz targets receive a time hint through the `ZX_FUZZ_SECS` environment variable, in seconds. The fuzz engine is expected
 to stop near that time so a `test` run takes roughly the configured duration, but `zxbs` does not enforce or check the limit.
+
+`ZX_FUZZ_SECS` is passed from `zxbs` to the C++ fuzz target binary. It can be configured using the `zxbs --fuzz-secs=<number of seconds>` flag.
 
 Fuzz targets run with the `ZX_FUZZ=1` environment variable set to mark the run as a fuzz run.
 
@@ -234,9 +232,15 @@ and is persisted across runs. This folder can be used for saving crashing inputs
 
 Fuzz binaries run with the `ZX_PARENT_PID` environment variable set to the process ID of the `zxbs` process.
 
-*Warning:* `clean` subcommand deletes the fuzz folders.
+`zxbs clean` deletes the fuzz folders.
 
 Fuzz target runs are never cached. Every `test` invocation with the `--fuzz` flag runs every fuzz target again.
+
+*Warning*: Fuzz targets are run in parallel but don't forget that they aren't all run in parallel. Only X number of fuzz tests are running at given time and
+X might be a smaller number than the total number of fuzz tests. This means doing something like --fuzz-secs=99999999 will just run some of the tests forever and
+not run some of them.
+
+Recommended way to implement continuous fuzzing is to write a script that has a loop that clones the C++ repo and runs a 5-10 second fuzz run.
 
 ## Binaries
 
@@ -265,7 +269,7 @@ This flag makes the build system generate an `.s` file for each binary target, t
 
 These files are intended to be helpful in debugging performance or code size issues or other issues that require assembly output inspection.
 
-This flag is intended to be used with debug information, it doesn't put source location annotations into the assembly file if debug information is
+This flag is intended to be used with debug information (`--debug-info`), it doesn't put source location annotations into the assembly file if debug information is
 disabled.
 
 ## Benchmarking
@@ -290,6 +294,9 @@ All build artifacts and successful test results are cached. Fuzz target runs are
 won't cause recompilations if that file was already compiled in that state before.
 
 Cache is stored in the build directory and is cleaned when `zxbs clean` command is run. It has a size limit so unused files will be removed over time.
+
+The build-system works fairly hard to avoid cache corruption on crash but it can still happen as we don't use fsync or direct-io. It might be a good idea to run `zxbs clean` to delete the cache
+and the fuzz state files in case of an inexplicable error.
 
 ## Compiler Flags
 
@@ -320,30 +327,36 @@ The rest of this document describes how the `zxbs` project is developed.
 
 This document mostly explains the workflow. Implementation is explained in source code comments starting from `src/main.rs`.
 
-### LLM Usage
-
-LLMs are used for doing code review, writing tests and exploration of new ideas. LLM written code in the `src` folder should not be committed without full review.
-
-### Testing, Linting and Formatting
-
+There are three scripts that implement the development flow:
 ```bash
-cargo fmt
-cargo clippy --all-targets --all-features
-cargo test --all-targets --all-features
-cargo test --all-targets --all-features --release
+# This script runs update/fmt/clippy/fuzz on the fuzz folder.
+# Fuzz tests are run with parallelism.
+# Each fuzz test gets about 2 seconds to run.
+# The runtime per fuzz test can be configured using `ZXBS_FUZZ_SECS=<number_of_seconds> ./fuzz.sh`, it defaults to 2.
+./fuzz.sh
+
+# This script runs update/fmt/clippy/test on the project and also runs the ./fuzz.sh script.
+./develop.sh
+
+# This script runs develop.sh and then does a release build of zxbs.
+./release.sh
 ```
 
-The test suites are built with `panic = "abort"`, exactly like release builds: `.cargo/config.toml` enables nightly's `-Z panic-abort-tests` and `rust-toolchain.toml` pins nightly. `tests/panic_abort.rs` fails if the suite is built without it.
+### Nightly
 
-`./develop.sh` runs all of the above and then `./fuzz.sh`, which updates, formats, and lints the fuzz crate and runs all fuzz targets with the default runtime. Set `FUZZ_TIME` to change the fuzz runtime:
+Everything in this repo uses `nightly`. This is configured in `./rust-toolchain.toml`.
 
-```bash
-FUZZ_TIME=60 ./develop.sh
-```
+### `abort == panic`
+
+Tests are configured to abort on panic using the nightly feature flag `-Z panic-abort-tests`. This
+is configured in `./cargo/config.toml`.
+
+We do this because this is the behavior of the released binary and we want the tests to have the same behavior.
+
+Not doing this can cause tests to hang instead of exiting with error because we use internal thread pools that expect
+`abort == panic` to not hang in case of an error.
 
 ### Writing Tests
-
-*Warning*: Basically all tests are written by LLMs so it may not be a pleasant experience to try to figure out how to write a test by reading an existing one.
 
 All tests are written in the top level `tests/` folder. There are no unit tests.
 
@@ -359,20 +372,8 @@ implementation part that does return a Result and a panicking wrapper that is us
 
 ### Fuzz Targets
 
-The repository's Rust fuzz targets are located in the top-level `fuzz` folder and use `libfuzzer-sys`. Run them from the `fuzz` directory with `cargo fuzz`, for example `cargo fuzz run fuzz_parsers`. The pinned toolchain from `rust-toolchain.toml` is used automatically. The fuzz targets are built with `panic = "abort"` (see `fuzz/Cargo.toml`) so fuzzing sees the same aborting behavior as release builds.
+The repository's Rust fuzz targets are located in the top-level `fuzz` folder. Run them from the `fuzz` directory with `cargo fuzz`, for example `cargo fuzz run fuzz_parsers`.
 
-`./fuzz.sh` updates, formats, and lints the fuzz crate and runs all fuzz targets in parallel through GNU `parallel`, with at most one single-threaded libFuzzer process per CPU, for `FUZZ_TIME` seconds each (2 by default; override with `FUZZ_TIME=60 ./fuzz.sh`). The script fails if a target crashes. Running them requires `cargo-fuzz` (`cargo install cargo-fuzz`) and GNU `parallel` (`sudo apt install parallel`).
+The fuzz targets are built with `panic = "abort"` (see `fuzz/Cargo.toml`) so fuzzing sees the same aborting behavior as release builds.
 
-The top-level `fuzz` folder needs to be separately linted and formatted.
-
-```bash
-cargo fmt --manifest-path=./fuzz/Cargo.toml
-cargo clippy --all-targets --all-features --manifest-path=./fuzz/Cargo.toml
-```
-
-### Updating Lock Files
-
-Just run `cargo update`.
-
-Go to fuzz folder and `cargo update`.
-
+Run fuzz tests using `./fuzz.sh`.
